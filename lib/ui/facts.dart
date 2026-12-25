@@ -19,7 +19,7 @@ List<String> factsOf(MediaItem item, Membership membership, {DateTime? now}) {
     if (item.creator case final creator?) 'By $creator',
     if (community != null) 'For members of $community',
     if (item.createdAt case final date?) fullDate(date),
-    if (leaving(item.expiresAt, now ?? DateTime.now()) case final leaving?) leaving,
+    ?leaving(item.expiresAt, now ?? DateTime.now()),
   ];
 }
 

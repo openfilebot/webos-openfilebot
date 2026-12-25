@@ -40,7 +40,7 @@ final class Library extends ChangeNotifier {
   /// Every distinct community the library mentions.
   List<MembershipGate> get gates => {
         for (final item in _items)
-          if (item.record?.gate ?? item.gate case final gate?) gate.key: gate,
+          ?(item.record?.gate ?? item.gate)?.key: ?(item.record?.gate ?? item.gate),
       }.values.toList();
 
   Future<void> load({bool fresh = false}) async {

@@ -49,7 +49,7 @@ String typeName(MediaItem item) => switch (item.mime) {
       'text/markdown' => 'Markdown',
       'text/plain' => 'Text',
       null => 'Unknown type',
-      final mime? => mime.split('/').last.replaceFirst('x-', '').toUpperCase(),
+      final mime => mime.split('/').last.replaceFirst('x-', '').toUpperCase(),
     };
 
 typedef DoorWords = ({String heading, String text});

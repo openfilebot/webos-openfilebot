@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -141,7 +140,7 @@ final class FeeSource implements ByteSource {
   final Uint8List _key;
   final int _bodyLength;
   final int _chunks;
-  final _opened = LinkedHashMap<int, Future<Uint8List>>();
+  final _opened = <int, Future<Uint8List>>{};
 
   static const _tag = 16;
   static const _kept = 6;

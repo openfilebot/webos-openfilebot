@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -21,7 +20,7 @@ final class FblSource implements ByteSource {
   final List<int> _starts;
   final int _length;
   final ByteSource Function(String piece) _openPiece;
-  final _open = LinkedHashMap<int, Future<ByteSource>>();
+  final _open = <int, Future<ByteSource>>{};
 
   static const _maxManifest = 64 << 20;
   static const _maxLeaves = 1000000;

@@ -120,7 +120,7 @@ class _TextViewerState extends State<TextViewer> {
                   Expanded(
                     child: switch (read.data) {
                       null => const Center(child: PassingLight()),
-                      final blocks? => _text(blocks),
+                      final blocks => _text(blocks),
                     },
                   ),
                 ],

@@ -91,7 +91,7 @@ final class FakeEvm implements Evm {
     asked++;
     return {
       for (final gate in gates)
-        if (held[gate.key] case final balance?) gate.key: balance,
+        gate.key: ?held[gate.key],
     };
   }
 

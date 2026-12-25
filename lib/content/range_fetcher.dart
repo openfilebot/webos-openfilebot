@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -25,7 +24,7 @@ final class RangeFetcher implements ByteSource {
   /// which LG tests with, one block and its read-ahead take about 25 seconds.
   static const _patience = Duration(seconds: 20);
 
-  final _blocks = LinkedHashMap<int, Future<Uint8List>>();
+  final _blocks = <int, Future<Uint8List>>{};
   int? _length;
   int _preferred = 0;
   Uint8List? _whole;

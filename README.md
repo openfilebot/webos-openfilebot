@@ -1,20 +1,18 @@
 # Haven for LG TV
 
-Play and view what your membership opens, on the largest screen in the house. For LG TVs with
-webOS 26 or later.
-
-> **Nobody has built or run this yet.** It was written and reviewed by reading alone, in a folder
-> where running anything was off limits. Expect to fix things in the first build.
+**OpenFileBot's app for LG TVs.** Play and view what your membership opens, on the biggest
+screen in the house — for LG TVs with webOS 26 or later.
 
 ## What it does
 
-- **Five rooms, one for each kind of media**: video, audio, pictures, documents, other files. Each
-  is browsed in a way that suits it.
-- **Sign in by scanning a code.** Your private key stays on your phone.
-- **Tells you the truth about access.** Not a member, not open yet and could not check are three
-  different answers.
-- **Works with only the arrows, OK and Back**, and equally well with the Magic Remote's pointer.
-- **Keeps to itself.** No accounts, adverts or measuring. What you play never leaves the TV.
+- **Five rooms, one for each kind of media** — video, audio, pictures, documents, other files —
+  each browsed the way it deserves. The main screen is the house from above; every room is in view.
+- **Sign in by scanning a code.** No passwords on the TV — your phone approves the session.
+- **Honest about access.** Not a member, not open yet, and could-not-check are three different
+  answers — the app tells you which.
+- **Built for the remote.** Arrows, OK and Back, equally at home with the Magic Remote's pointer.
+  Every target is sized for three metres, and the app respects the TV's reduced-motion setting.
+- **Private by design.** No accounts, no adverts, no analytics. What you play never leaves the TV.
 
 ## Before the first build
 
@@ -38,7 +36,8 @@ The icon there now is LG's template icon, which LG's store will not accept.
 
 ## Build
 
-On Ubuntu, with LG's Flutter toolkit and webOS NDK set up as `flutter-webos-main/doc` describes:
+`WSLC.md` documents the full toolchain setup — the LG `flutter-webos` SDK, the webOS NDK, and
+the container they were verified in. The short version on Ubuntu:
 
 ```bash
 cp config.example.json config.local.json     # then fill it in
@@ -47,6 +46,9 @@ bash tool/build_native.sh arm64
 flutter-webos pub get
 flutter-webos build webos --release --dart-define-from-file=config.local.json
 ```
+
+Only `arm` is supported: there are no `webos-arm64` engine artifacts and the NDK has no aarch64
+sysroot. The GitHub `Build webOS` workflow produces the `arm` IPK on every push.
 
 `config.local.json` is ignored by git. Nothing in it is secret on a TV: anyone can unpack an app.
 Use a WalletConnect id limited to this app, and an RPC provider key that is restricted the same way.
@@ -60,7 +62,7 @@ LD_LIBRARY_PATH="$PWD/packages/haven_native/rust/target/release" flutter test
 
 Without the native library, the decryption tests are skipped and the rest still run.
 
-**On a real TV, try these first.** They decide whether the approach holds:
+**First run on a TV — try these first.** They decide whether the approach holds:
 
 1. Does the TV's player open an address on the TV itself (`http://127.0.0.1:…`)?
 2. Does Back work on the main screen and elsewhere?

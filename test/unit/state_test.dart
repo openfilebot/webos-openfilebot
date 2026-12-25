@@ -79,7 +79,7 @@ void main() {
         {FakeWallet? wallet, FakeEvm? evm, FakeKeys? keys, FakeContent? content}) async {
       final services = fakeServices(wallet: wallet, evm: evm, keys: keys, content: content);
       await services.membership.check(services.wallet.address, [
-        if (item.gate case final gate?) gate,
+        ?item.gate,
       ]);
       final opening = services.opening(item);
       addTearDown(opening.dispose);
