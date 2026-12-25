@@ -1,0 +1,102 @@
+# Builds the webOS TV package (.ipk) on every push. Requires the same toolchain as WSLC.md,
+# but on a plain x86_64 Ubuntu runner — no qemu or container needed.
+name: Build webOS
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl unzip cmake pkg-config file \
+            libgtk-3-0 libgtk-3-dev ninja-build clang git-lfs
+
+      - name: Set up Node.js
+        # @webos-tools/cli 3.2.6 requires Node >= 20 (the older ares-cli range is outdated).
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install webOS CLI (ares)
+        run: npm install -g @webos-tools/cli@3.2.6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabi
+
+      - name: Install flutter-webos SDK
+        run: |
+          git clone --depth 1 https://github.com/lg-flutter-webos/flutter-webos.git "$RUNNER_TEMP/flutter-webos"
+          echo "$RUNNER_TEMP/flutter-webos/bin" >> "$GITHUB_PATH"
+
+      - name: Install webOS NDK 12.0.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/ndk" && cd "$RUNNER_TEMP/ndk"
+          wget -q https://github.com/lg-flutter-webos/ndk/releases/download/12.0.0/webos-ndk-flutter-starfish-x86_64-ca9v1-12.0.0.sh
+          chmod +x webos-ndk-flutter-starfish-x86_64-ca9v1-12.0.0.sh
+          sudo ./webos-ndk-flutter-starfish-x86_64-ca9v1-12.0.0.sh -y
+
+      - name: Write config.local.json
+        # Uses repository secrets/vars when set; otherwise falls back to the empty example.
+        env:
+          WALLETCONNECT_PROJECT_ID: ${{ secrets.WALLETCONNECT_PROJECT_ID }}
+          WALLET_APP_URL: ${{ secrets.WALLET_APP_URL }}
+          ARKIV_ENDPOINT_URL: ${{ secrets.ARKIV_ENDPOINT_URL }}
+          ARKIV_API_KEY: ${{ secrets.ARKIV_API_KEY }}
+          HAVEN_AOL_CANISTER_ID: ${{ secrets.HAVEN_AOL_CANISTER_ID }}
+          HAVEN_AOL_IC_HOST: ${{ secrets.HAVEN_AOL_IC_HOST }}
+          RPC_ETHEREUM: ${{ secrets.RPC_ETHEREUM }}
+          RPC_BASE: ${{ secrets.RPC_BASE }}
+          RPC_ARBITRUM: ${{ secrets.RPC_ARBITRUM }}
+          RPC_OPTIMISM: ${{ secrets.RPC_OPTIMISM }}
+          RPC_SEPOLIA: ${{ secrets.RPC_SEPOLIA }}
+        run: |
+          if [ -n "$WALLETCONNECT_PROJECT_ID" ]; then
+          cat > config.local.json <<EOF
+          {
+          "WALLETCONNECT_PROJECT_ID": "$WALLETCONNECT_PROJECT_ID",
+          "WALLET_APP_URL": "$WALLET_APP_URL",
+          "ARKIV_ENDPOINT_URL": "$ARKIV_ENDPOINT_URL",
+          "ARKIV_API_KEY": "$ARKIV_API_KEY",
+          "HAVEN_AOL_CANISTER_ID": "$HAVEN_AOL_CANISTER_ID",
+          "HAVEN_AOL_IC_HOST": "$HAVEN_AOL_IC_HOST",
+          "RPC_ETHEREUM": "$RPC_ETHEREUM",
+          "RPC_BASE": "$RPC_BASE",
+          "RPC_ARBITRUM": "$RPC_ARBITRUM",
+          "RPC_OPTIMISM": "$RPC_OPTIMISM",
+          "RPC_SEPOLIA": "$RPC_SEPOLIA"
+          }
+          EOF
+          else
+            cp config.example.json config.local.json
+          fi
+
+      - name: Build native library and IPK
+        env:
+          WEBOS_FLUTTER_NDK_ENV: /usr/local/starfish-sdk-x86_64/environment-setup-ca9v1-webosmllib32-linux-gnueabi
+        run: |
+          set -euo pipefail
+          . "$WEBOS_FLUTTER_NDK_ENV"
+          bash tool/build_native.sh arm
+          flutter-webos precache
+          flutter-webos pub get
+          flutter-webos build webos --release --target-arch arm \
+            --dart-define-from-file=config.local.json
+
+      - name: Upload IPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: haven-lgtv-openfilebot-ipk
+          path: build/webos/arm/release/ipk/*.ipk
+          if-no-files-found: error

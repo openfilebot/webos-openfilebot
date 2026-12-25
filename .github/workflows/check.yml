@@ -1,0 +1,30 @@
+# Checks the Dart and Rust sources. It does not build for a TV: that needs LG's toolchain and the
+# parts listed in README.md.
+name: Check
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter
+        # The version LG's toolkit is built on (flutter-webos-main).
+        run: |
+          git clone --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Test and build the native library for this machine
+        working-directory: packages/haven_native/rust
+        run: |
+          cargo test
+          cargo build --release
+      - run: flutter pub get
+      - run: flutter analyze
+      - name: Test, with the native library so that decryption is covered
+        run: LD_LIBRARY_PATH="$PWD/packages/haven_native/rust/target/release" flutter test

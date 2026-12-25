@@ -1,0 +1,23 @@
+{
+  "id": "app.openfilebot.havenlgtv",
+  "version": "1.0.0",
+  "vendor": "OpenFileBot",
+  "type": "native",
+  "main": "haven_lgtv_openfilebot",
+  "title": "Haven",
+  "appDescription": "Play and view what your membership opens.",
+  "icon": "icon.png",
+  "iconColor": "#1E1517",
+  "largeIcon": "icon.png",
+  "handlesRelaunch": true,
+  "visible": true,
+  "defaultWindowType": "card",
+  "trustLevel": "default",
+  "locationHint": "none",
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "transparent": true,
+  "uiRevision": 2,
+  "disableBackHistoryAPI": false,
+  "requiredACG": []
+}

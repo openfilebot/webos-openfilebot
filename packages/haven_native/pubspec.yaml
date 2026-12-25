@@ -1,0 +1,19 @@
+name: haven_native
+description: Key unwrap and content decryption for Haven on LG TV, over a small C ABI.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  ffi: ^2.0.1
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      webos:
+        ffiPlugin: true

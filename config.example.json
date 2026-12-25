@@ -1,0 +1,13 @@
+{
+  "WALLETCONNECT_PROJECT_ID": "",
+  "WALLET_APP_URL": "",
+  "ARKIV_ENDPOINT_URL": "",
+  "ARKIV_API_KEY": "",
+  "HAVEN_AOL_CANISTER_ID": "",
+  "HAVEN_AOL_IC_HOST": "",
+  "RPC_ETHEREUM": "",
+  "RPC_BASE": "",
+  "RPC_ARBITRUM": "",
+  "RPC_OPTIMISM": "",
+  "RPC_SEPOLIA": ""
+}

@@ -1,0 +1,34 @@
+name: haven_lgtv_openfilebot
+description: Haven for LG TV. Plays and shows what your membership opens.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+# crypto, flutter_lints and video_player match the versions Flutter itself pins. flutter_svg and qr
+# could not be checked against anything in the source folder.
+dependencies:
+  crypto: ^3.0.8
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.0.10
+  haven_native:
+    path: packages/haven_native
+  qr: ^3.0.1
+  video_player: ^2.14.1
+  # LG's webOS implementation of video_player. Required: video_player has no webOS code of its own.
+  video_player_webos:
+    git:
+      url: https://github.com/lg-flutter-webos/plugins.git
+      path: packages/video_player
+      ref: main
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: false

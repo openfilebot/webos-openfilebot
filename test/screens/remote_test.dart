@@ -1,0 +1,302 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:haven_lgtv_openfilebot/app/haven_app.dart';
+import 'package:haven_lgtv_openfilebot/app/services.dart';
+import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
+import 'package:haven_lgtv_openfilebot/screens/pin_screen.dart';
+import 'package:haven_lgtv_openfilebot/screens/plan_screen.dart';
+import 'package:haven_lgtv_openfilebot/screens/room_screen.dart';
+import 'package:haven_lgtv_openfilebot/screens/search_screen.dart';
+import 'package:haven_lgtv_openfilebot/screens/viewers/text_viewer.dart';
+import 'package:haven_lgtv_openfilebot/ui/copy.dart';
+import 'package:haven_lgtv_openfilebot/ui/look.dart';
+import 'package:haven_lgtv_openfilebot/ui/selectable.dart';
+
+import '../support/fakes.dart';
+
+/// Drives the app the way a remote does.
+void main() {
+  /// Calls the app makes to the TV itself.
+  late List<String> system;
+
+  Future<Services> start(WidgetTester tester,
+      {List<Map<String, Object?>>? rows, MemoryStore? store}) async {
+    system = [];
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
+        (call) async {
+      system.add(call.method);
+      return null;
+    });
+    final services = fakeServices(
+      store: store,
+      rows: rows ??
+          [
+            for (var i = 1; i <= 9; i++) indexRow('Film $i', 1),
+            indexRow('Song', 4),
+            for (var i = 1; i <= 7; i++) indexRow('Photo $i', 8),
+            indexRow('Letter', 12),
+            indexRow('Notes', 13),
+          ],
+    );
+    await services.settings.load();
+    await tester.pumpWidget(HavenApp(start: () async => services));
+    await tester.pumpAndSettle();
+    return services;
+  }
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key, [int times = 1]) async {
+    for (var i = 0; i < times; i++) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    await tester.pump(const Duration(milliseconds: 300)); // Longer than one press of Back.
+  }
+
+  const ok = LogicalKeyboardKey.enter;
+  const back = LogicalKeyboardKey.escape;
+  const up = LogicalKeyboardKey.arrowUp;
+  const down = LogicalKeyboardKey.arrowDown;
+  const left = LogicalKeyboardKey.arrowLeft;
+  const right = LogicalKeyboardKey.arrowRight;
+
+  MediaKind? room(WidgetTester tester) {
+    final found = find.byType(RoomScreen);
+    return found.evaluate().isEmpty ? null : tester.widget<RoomScreen>(found).kind;
+  }
+
+  testWidgets('every room is reached with the arrows and left with Back', (tester) async {
+    await start(tester);
+    for (final (kind, path) in [
+      (MediaKind.video, <LogicalKeyboardKey>[]),
+      (MediaKind.image, [right]),
+      // Through the hall, then as far left as it goes, so that text widths do not matter.
+      (MediaKind.audio, [down, down, left, left]),
+      (MediaKind.document, [right]),
+      (MediaKind.other, [right]),
+    ]) {
+      for (final key in path) {
+        await press(tester, key);
+      }
+      await press(tester, ok);
+      expect(room(tester), kind);
+      await press(tester, back);
+      expect(room(tester), isNull);
+      expect(find.byType(PlanScreen), findsOneWidget);
+    }
+    expect(system, isNot(contains('SystemNavigator.pop')));
+  });
+
+  testWidgets('on the main screen Back goes to the TV, once, however it arrives', (tester) async {
+    await start(tester);
+    await tester.sendKeyEvent(back);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(system.where((call) => call == 'SystemNavigator.pop'), hasLength(1));
+    await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('a room remembers its place, and stops at its ends', (tester) async {
+    await start(tester);
+    await press(tester, ok);
+    expect(find.text('1 of 9'), findsOneWidget);
+    await press(tester, down, 20);
+    expect(find.text('9 of 9'), findsOneWidget);
+    await press(tester, up, 2);
+    expect(find.text('7 of 9'), findsOneWidget);
+  });
+
+  testWidgets('a document opens and Back returns to it', (tester) async {
+    await start(tester);
+    final documents = find.ancestor(
+        of: find.text(roomName(MediaKind.document)), matching: find.byType(Selectable));
+    await tester.tap(documents);
+    await tester.pumpAndSettle();
+    await press(tester, down);
+    expect(find.text('2 of 2'), findsOneWidget);
+    // Not `press`: the working light would keep it waiting. The text is read in another isolate,
+    // so real time has to pass.
+    await tester.sendKeyEvent(ok);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextViewer), findsOneWidget);
+    expect(find.textContaining('Once upon a time.', findRichText: true), findsOneWidget);
+    await press(tester, back);
+    expect(find.text('2 of 2'), findsOneWidget);
+  });
+
+  testWidgets('the pointer takes the light and a click opens', (tester) async {
+    await start(tester);
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(pointer.removePointer);
+    await pointer.addPointer(location: const Offset(4, 4));
+    final pictures = roomPlaces[MediaKind.image]!.center;
+    await pointer.moveTo(pictures);
+    await tester.pumpAndSettle();
+    await pointer.down(pictures);
+    await pointer.up();
+    await tester.pumpAndSettle();
+    expect(room(tester), MediaKind.image);
+  });
+
+  testWidgets('the wheel moves in its own direction', (tester) async {
+    await start(tester);
+    await press(tester, ok);
+    final pointer = TestPointer(1, PointerDeviceKind.mouse)..hover(const Offset(600, 600));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(0, 100)));
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 9'), findsOneWidget);
+    await tester.sendEventToBinding(pointer.scroll(const Offset(0, -100)));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 9'), findsOneWidget);
+  });
+
+  testWidgets('keys the app does not use do nothing', (tester) async {
+    await start(tester);
+    for (final key in [
+      LogicalKeyboardKey.f1,
+      LogicalKeyboardKey.home,
+      LogicalKeyboardKey.keyQ,
+      LogicalKeyboardKey.digit5,
+    ]) {
+      await press(tester, key);
+    }
+    expect(find.byType(PlanScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('search says when there is nothing, and finds things by keyboard', (tester) async {
+    await start(tester);
+    await press(tester, down);
+    final search =
+        find.ancestor(of: find.text('Search'), matching: find.byType(Selectable));
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing found'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.backspace);
+    for (final (key, letter) in [
+      (LogicalKeyboardKey.keyS, 's'),
+      (LogicalKeyboardKey.keyO, 'o'),
+      (LogicalKeyboardKey.keyN, 'n'),
+    ]) {
+      await tester.sendKeyEvent(key, character: letter);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Song'), findsOneWidget);
+  });
+
+  testWidgets('a PIN covers everything until it is entered', (tester) async {
+    final store = MemoryStore();
+    final before = fakeServices(store: store);
+    await before.settings.setPin('2580');
+    await start(tester, store: store);
+    expect(find.byType(PinScreen), findsOneWidget);
+    await press(tester, back);
+    expect(find.byType(PinScreen), findsOneWidget);
+    expect(system, contains('SystemNavigator.pop'));
+    for (final digit in [
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit0,
+    ]) {
+      await press(tester, digit);
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(PinScreen), findsNothing);
+  });
+
+  testWidgets('an empty library is explained', (tester) async {
+    await start(tester, rows: const []);
+    expect(find.text('Nothing here yet'), findsNWidgets(5));
+    await press(tester, ok);
+    expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
+    await press(tester, ok); // Back is selected, as there is nothing else.
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
+
+  testWidgets('LG sizes: targets of 75 px, text of 20 px, clear of the edges', (tester) async {
+    await start(tester);
+    void check() {
+      for (final element in find.byType(Selectable).evaluate()) {
+        final area = tester.getRect(find.byWidget(element.widget));
+        expect(area.shortestSide, greaterThanOrEqualTo(75), reason: '${element.widget}');
+        expect(const Rect.fromLTRB(20, 20, 1900, 1060).expandToInclude(area),
+            const Rect.fromLTRB(20, 20, 1900, 1060));
+      }
+      for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+        expect(text.text.style?.fontSize ?? 0, greaterThanOrEqualTo(28));
+      }
+    }
+
+    check();
+    await press(tester, ok);
+    check();
+    await press(tester, back);
+    await press(tester, right);
+    await press(tester, ok);
+    check();
+    await press(tester, left);
+    check();
+  });
+
+  testWidgets('creating a TV wallet shows 12 recovery words once, then its deposit QR',
+      (tester) async {
+    final services = await start(tester);
+    final signIn =
+        find.ancestor(of: find.text('Sign in'), matching: find.byType(Selectable));
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
+
+    final useTv =
+        find.ancestor(of: find.text('Use this TV'), matching: find.byType(Selectable));
+    expect(useTv, findsOneWidget);
+    await tester.tap(useTv);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Write down these 12 words'), findsOneWidget);
+    expect(find.text('about'), findsOneWidget);
+
+    final wroteDown =
+        find.ancestor(of: find.text('I wrote them down'), matching: find.byType(Selectable));
+    await tester.tap(wroteDown);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signed in · This TV'), findsOneWidget);
+    expect(services.wallet.isDeviceBackedUp, isTrue);
+
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+    expect(find.text('This TV'), findsOneWidget);
+  });
+
+  test('every text colour has enough contrast, and so has the light', () {
+    double light(Color color) => color.computeLuminance();
+    double contrast(Color a, Color b) {
+      final (x, y) = (light(a), light(b));
+      return ((x > y ? x : y) + 0.05) / ((x > y ? y : x) + 0.05);
+    }
+
+    for (final wall in [
+      for (final kind in MediaKind.values) ...[paintOf(kind).full, paintOf(kind).night],
+      Palette.soot,
+    ]) {
+      expect(contrast(Palette.chalk, wall), greaterThan(4.5));
+      expect(contrast(Palette.dust, wall), greaterThan(4.5));
+      expect(contrast(Palette.glow, wall), greaterThan(3));
+    }
+    expect(contrast(Palette.ink, Palette.glow), greaterThan(4.5));
+    expect(contrast(Palette.inkSoft, Palette.glow), greaterThan(4.5));
+  });
+}
