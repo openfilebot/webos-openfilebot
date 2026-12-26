@@ -194,12 +194,12 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Signed in · This TV', style: Lettering.heading),
-                    const SizedBox(height: 1.5 * Space.unit),
+                    const SizedBox(height: Space.unit),
                     Text(
                       '${widget.address.substring(0, 22)}\n${widget.address.substring(22)}',
                       style: Lettering.body.copyWith(fontFeatures: Lettering.steady),
                     ),
-                    const SizedBox(height: 2.5 * Space.unit),
+                    const SizedBox(height: 1.5 * Space.unit),
                     const Text(
                       'To open a community’s items here without a phone, send the tokens its '
                       'membership requires to this address on Ethereum, Base, Arbitrum, Optimism '
@@ -208,13 +208,13 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                       'transactions.',
                       style: Lettering.small,
                     ),
-                    const SizedBox(height: 1.5 * Space.unit),
+                    const SizedBox(height: Space.unit),
                     const Text(
                       'Keep only what you need for watching here: webOS has no hardware key '
                       'store, so anyone with full system access to this TV could extract the key.',
                       style: Lettering.small,
                     ),
-                    const SizedBox(height: 3.5 * Space.unit),
+                    const SizedBox(height: 2 * Space.unit),
                     if (_confirmingRemove) ...[
                       Text(
                         'Remove this TV’s wallet key from the TV? Without the 12 recovery words, '
@@ -290,7 +290,7 @@ class _RecoveryWords extends StatelessWidget {
             'store more on this TV wallet than you need for watching.',
             style: Lettering.body,
           ),
-          const SizedBox(height: 4 * Space.unit),
+          const SizedBox(height: 2 * Space.unit),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -303,7 +303,7 @@ class _RecoveryWords extends StatelessWidget {
                       children: [
                         for (var row = 0; row < 4; row++)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 2.5 * Space.unit),
+                            padding: const EdgeInsets.only(bottom: Space.unit),
                             child: Row(
                               children: [
                                 SizedBox(

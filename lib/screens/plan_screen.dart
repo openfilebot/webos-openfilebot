@@ -143,38 +143,45 @@ class _Hall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = ServicesScope.of(context);
-    final walletName = services.wallet.walletName;
-    void go(Widget screen) =>
-        Navigator.of(context).push(FadeRoute<void>(builder: (_) => screen));
-    return Row(
-      children: [
-        const Text('Haven', style: Lettering.heading),
-        const SizedBox(width: 4 * Space.unit),
-        TvButton(
-            label: 'Search', glyph: Glyph.search, onPressed: () => go(const SearchScreen())),
-        const SizedBox(width: 2 * Space.unit),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: TvButton(
-              label: walletName ?? 'Sign in',
-              glyph: Glyph.person,
-              onPressed: () => go(const AccountScreen())),
-        ),
-        const SizedBox(width: 2 * Space.unit),
-        TvButton(
-            label: 'Settings',
-            glyph: Glyph.settings,
-            onPressed: () => go(const SettingsScreen())),
-        const SizedBox(width: 2 * Space.unit),
-        TvButton(
-          label: 'Refresh',
-          glyph: Glyph.refresh,
-          // Stays selectable while loading, so the light never vanishes from under someone.
-          onPressed: () => unawaited(services.refresh(fresh: true)),
-        ),
-        const SizedBox(width: 3 * Space.unit),
-        const Expanded(child: Align(alignment: Alignment.centerRight, child: _Status())),
-      ],
+    // Listens itself: as a const widget it is not rebuilt when the plan around it is.
+    return ListenableBuilder(
+      listenable: services.wallet,
+      builder: (context, _) {
+        final walletName = services.wallet.walletName;
+        void go(Widget screen) =>
+            Navigator.of(context).push(FadeRoute<void>(builder: (_) => screen));
+        return Row(
+          children: [
+            const Text('Haven', style: Lettering.heading),
+            const SizedBox(width: 4 * Space.unit),
+            TvButton(
+                label: 'Search', glyph: Glyph.search, onPressed: () => go(const SearchScreen())),
+            const SizedBox(width: 2 * Space.unit),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: TvButton(
+                  label: walletName ?? 'Sign in',
+                  glyph: Glyph.person,
+                  onPressed: () => go(const AccountScreen())),
+            ),
+            const SizedBox(width: 2 * Space.unit),
+            TvButton(
+                label: 'Settings',
+                glyph: Glyph.settings,
+                onPressed: () => go(const SettingsScreen())),
+            const SizedBox(width: 2 * Space.unit),
+            TvButton(
+              label: 'Refresh',
+              glyph: Glyph.refresh,
+              // Stays selectable while loading, so the light never vanishes from under someone.
+              onPressed: () => unawaited(services.refresh(fresh: true)),
+            ),
+            const SizedBox(width: 3 * Space.unit),
+            const Expanded(
+                child: Align(alignment: Alignment.centerRight, child: _Status())),
+          ],
+        );
+      },
     );
   }
 }
@@ -186,6 +193,15 @@ class _Status extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = ServicesScope.of(context);
+    // Listens itself: as a const widget it is not rebuilt when the plan around it is.
+    return ListenableBuilder(
+      listenable: Listenable.merge(
+          [services.library, services.membership, services.wallet]),
+      builder: (context, _) => _status(services),
+    );
+  }
+
+  Widget _status(Services services) {
     if (services.library.isLoading || services.membership.isChecking) {
       return const PassingLight(width: 300);
     }
