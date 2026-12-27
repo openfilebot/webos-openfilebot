@@ -20,7 +20,7 @@ Do not run `wsl --install` or create distros; everything lives in the container 
 | Node | v20.20.2 arm64 at `/usr/local` (ares-cli 3.2.6 requires Node >= 20) |
 | ares CLI | `@webos-tools/cli` 3.2.6 (`ares-package`, `ares-install`, `ares-device`, …) |
 | Flutter | LG `flutter-webos` at `/opt/flutter-webos` (Flutter 3.47.9, engine `c197ca5199`) |
-| webOS NDK | 12.0.0 at `/usr/local/starfish-sdk-x86_64` (x86_64, qemu-wrapped) |
+| webOS NDK | **11.4.0** at `/usr/local/starfish-sdk-x86_64-11.4.0` (x86_64, qemu-wrapped). 12.0.0 also installed at `/usr/local/starfish-sdk-x86_64` but produces apps that exit before creating a window on webOS 11.2.0 TVs — use 11.4 |
 | Rust | stable via rustup at `/root/.cargo` |
 
 ## Golden rule: always exec into the container
@@ -60,7 +60,7 @@ wslc rm -f webos-dev   # destroy; project files are safe (bind mount)
 ```bash
 export HOME=/root
 export PATH="/opt/flutter-webos/bin:/usr/bin:$PATH"
-export WEBOS_FLUTTER_NDK_ENV="/usr/local/starfish-sdk-x86_64/environment-setup-ca9v1-webosmllib32-linux-gnueabi"
+export WEBOS_FLUTTER_NDK_ENV="/usr/local/starfish-sdk-x86_64-11.4.0/environment-setup-ca9v1-webosmllib32-linux-gnueabi"
 . "$WEBOS_FLUTTER_NDK_ENV"
 
 cp config.example.json config.local.json   # fill in WalletConnect project id etc.
@@ -71,7 +71,19 @@ flutter-webos build webos --debug --target-arch arm
 ```
 
 Verified working: `flutter-webos build webos --debug --target-arch arm` produces
-`build/webos/arm/debug/ipk/app.openfilebot.havenlgtv_1.0.0_arm.ipk`.
+`build/webos/arm/debug/ipk/app.openfilebot.havenlgtv_1.0.0_arm.ipk`, and the app
+runs on the LG TV at 192.168.68.59 (webOS 11.2.0).
+
+> **NDK must match the TV's webOS release.** With NDK 12.0.0 the app installs and
+> launches but exits before creating a window (Dart VM service starts, then the
+> process dies; no `NL_VSC` surface event) — same symptom as upstream issue
+> lg-flutter-webos/flutter-webos#8. NDK 11.4.0 (installed 2026-12-27) works on
+> webOS 11.2.0. flutter-webos only has engine artifacts for NDK 11.4/12.0/12.1;
+> 11.2.0 is not usable. NDK 11.4.0 was installed the same way as 12.0.0: patched
+> installer (`INST_ARCH=x86_64`) + qemu-wrap all x86_64 executables (355 files,
+> wrappers call `/usr/bin/qemu-x86_64` with the `.x86real` path). Its
+> post-relocate step fails on aarch64 (x86_64 python) but the toolchain works
+> anyway — cmake setup may be incomplete if the build complains.
 
 ### Native lib build (Rust) — important env detail
 
@@ -89,12 +101,11 @@ bash tool/build_native.sh arm
 
 ## How the x86_64 NDK runs on arm64 (qemu wrappers)
 
-LG's NDK installer refuses aarch64 hosts, so it was patched (`INST_ARCH=x86_64`
-in `/opt/NDK/installer-patched.sh`) and installed anyway. All 355 x86_64 ELF
-executables under `/usr/local/starfish-sdk-x86_64` were wrapped:
-
-- real binary renamed to `<name>.x86real`
-- `<name>` is now a shell script: `exec /usr/bin/qemu-x86_64 -0 "$(basename "$0")" "<path>.x86real" "$@"`
+LG's NDK installer refuses aarch64 hosts, so it was patched (`INST_ARCH=x86_64`)
+and installed anyway. All 355 x86_64 ELF executables under each SDK dir were
+wrapped (12.0.0: `exec /usr/bin/qemu-x86_64 -0 "$(basename "$0")" "<path>.x86real" "$@"`;
+11.4.0: `exec /usr/bin/qemu-x86_64 "<path>.x86real" "$@"` — the absolute qemu
+path avoids recursing into the SDK's own wrapped `qemu-x86_64`).
 - amd64 shared libs installed via `[arch=amd64]` apt source (`libc6:amd64` etc.)
 
 The `-0` flag preserves argv[0] — required because LLVM tools (`llvm-ar`/`llvm-ranlib`
@@ -120,3 +131,25 @@ A `git pull` of flutter-webos will conflict/overwrite — re-apply if needed.
 - `/root/.bashrc` already exports the flutter-webos PATH and `WEBOS_FLUTTER_NDK_ENV`,
   but you must still `. "$WEBOS_FLUTTER_NDK_ENV"` per session before building.
 - `config.local.json` is git-ignored; create it from `config.example.json`.
+
+## Deploying to the TV (ares 3.x)
+
+`ares-install` has no `--passphrase` flag in CLI 3.x — devices are SSH targets:
+
+```bash
+# one-time: register + fetch key (prompts for the Dev Mode passphrase)
+ares-setup-device -a tv -i "username=prisoner" -i "host=192.168.68.59" -i "port=9922" \
+  -i "default=true"
+echo "<passphrase>" | ares-novacom --getkey -d tv   # writes /root/.ssh/tv_webos (encrypted PEM)
+ares-setup-device -m tv -i "passphrase=<passphrase>"
+
+# every deploy
+ares-install -d tv build/webos/arm/debug/ipk/app.openfilebot.havenlgtv_1.0.0_arm.ipk
+ares-launch  -d tv app.openfilebot.havenlgtv
+```
+
+The downloaded key is an encrypted RSA PEM; the Dev Mode passphrase decrypts it
+(`openssl rsa -in ~/.ssh/tv_webos -passin pass:<pp>` verifies). Debugging:
+`ares-novacom -d tv -r '<shell command>'` runs commands on the TV;
+`/var/log/messages` has SAM/LSM launch events; app stdout is in
+`/media/developer/apps/usr/palm/applications/<id>/appdata/log/<id>`.

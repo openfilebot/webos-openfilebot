@@ -8,7 +8,7 @@
   "appDescription": "Play and view what your membership opens.",
   "icon": "icon.png",
   "iconColor": "#1E1517",
-  "largeIcon": "icon.png",
+  "largeIcon": "largeIcon.png",
   "handlesRelaunch": true,
   "visible": true,
   "defaultWindowType": "card",
