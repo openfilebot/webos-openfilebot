@@ -759,24 +759,6 @@ impl FblRangeSource {
     }
 }
 
-impl RangeSource for FblRangeSource {
-    fn length(&self) -> BoxFut<'_, Result<u64, FetchError>> {
-        let len = self.total_len;
-        Box::pin(async move { Ok(len) })
-    }
-
-    fn read_at(&self, offset: u64, len: usize) -> BoxFut<'_, Result<Vec<u8>, FetchError>> {
-        let me_ptr = self as *const FblRangeSource;
-        let _ = me_ptr;
-        // Note: `FblRangeSource` is always held behind `Arc<FblRangeSource>` via `FblRangeHandle`.
-        Box::pin(async move {
-            Err(FetchError::Http(
-                "use Arc<FblRangeSource> via FblRangeHandle".into(),
-            ))
-        })
-    }
-}
-
 #[derive(Clone)]
 struct FblRangeHandle(Arc<FblRangeSource>);
 

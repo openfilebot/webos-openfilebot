@@ -10,3 +10,4 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 foc-core = { path = "../foc-core" }
 foc-cache = { path = "../foc-cache" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+zeroize = "1"
