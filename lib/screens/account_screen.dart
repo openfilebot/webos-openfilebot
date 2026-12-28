@@ -236,60 +236,59 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                       'store, so anyone with full system access to this TV could extract the key.',
                       style: Lettering.small,
                     ),
-                    const SizedBox(height: 2 * Space.unit),
-                    if (_confirmingRemove) ...[
-                      Text(
-                        'Remove this TV’s wallet key from the TV? Without the 12 recovery words, '
-                        'any tokens at ${shortAddress(widget.address)} cannot be reached again.',
-                        style: Lettering.small.copyWith(color: Palette.chalk),
-                      ),
-                      const SizedBox(height: 2 * Space.unit),
-                      Wrap(
-                        spacing: 2 * Space.unit,
-                        runSpacing: 2 * Space.unit,
-                        children: [
-                          TvButton(
-                            label: 'Keep wallet',
-                            onPressed: () => setState(() => _confirmingRemove = false),
-                          ),
-                          TvButton(
-                            label: 'Remove key from TV',
-                            onPressed: () => unawaited(_remove()),
-                          ),
-                        ],
-                      ),
-                    ] else
-                      Wrap(
-                        spacing: 2 * Space.unit,
-                        runSpacing: 2 * Space.unit,
-                        children: [
-                          TvButton(
-                            label: 'Check balances',
-                            onPressed: () => unawaited(services.refresh(fresh: true)),
-                          ),
-                          TvButton(
-                            label: 'Add tokens',
-                            onPressed: () => unawaited(Navigator.of(context).push(
-                                FadeRoute<void>(
-                                    builder: (_) => const AddTokensScreen()))),
-                          ),
-                          TvButton(label: 'Recovery words', onPressed: widget.onShowWords),
-                          TvButton(
-                            label: 'Sign out',
-                            onPressed: () => unawaited(services.wallet.signOut()),
-                          ),
-                          TvButton(
-                            label: 'Remove TV wallet',
-                            onPressed: () => setState(() => _confirmingRemove = true),
-                          ),
-                        ],
-                      ),
                   ],
                 ),
               ),
             ],
           ),
         ),
+        const SizedBox(height: 2 * Space.unit),
+        if (_confirmingRemove) ...[
+          Text(
+            'Remove this TV’s wallet key from the TV? Without the 12 recovery words, '
+            'any tokens at ${shortAddress(widget.address)} cannot be reached again.',
+            style: Lettering.small.copyWith(color: Palette.chalk),
+          ),
+          const SizedBox(height: 2 * Space.unit),
+          Wrap(
+            spacing: 2 * Space.unit,
+            runSpacing: 2 * Space.unit,
+            children: [
+              TvButton(
+                label: 'Keep wallet',
+                onPressed: () => setState(() => _confirmingRemove = false),
+              ),
+              TvButton(
+                label: 'Remove key from TV',
+                onPressed: () => unawaited(_remove()),
+              ),
+            ],
+          ),
+        ] else
+          Wrap(
+            spacing: 2 * Space.unit,
+            runSpacing: 2 * Space.unit,
+            children: [
+              TvButton(
+                label: 'Check balances',
+                onPressed: () => unawaited(services.refresh(fresh: true)),
+              ),
+              TvButton(
+                label: 'Add tokens',
+                onPressed: () => unawaited(Navigator.of(context).push(
+                    FadeRoute<void>(builder: (_) => const AddTokensScreen()))),
+              ),
+              TvButton(label: 'Recovery words', onPressed: widget.onShowWords),
+              TvButton(
+                label: 'Sign out',
+                onPressed: () => unawaited(services.wallet.signOut()),
+              ),
+              TvButton(
+                label: 'Remove TV wallet',
+                onPressed: () => setState(() => _confirmingRemove = true),
+              ),
+            ],
+          ),
       ],
     );
   }

@@ -302,10 +302,10 @@ void main() {
 
     // Onboarding: which community, then its deposit code.
     expect(find.text('Which community?'), findsOneWidget);
-    final community = find.ancestor(
+    final pick = find.ancestor(
         of: find.textContaining(community.substring(0, 10)),
         matching: find.byType(Selectable));
-    await tester.tap(community);
+    await tester.tap(pick);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

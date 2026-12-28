@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../access/evm.dart';
-import '../core/format.dart';
 import '../domain/gate.dart';
 import '../domain/media_item.dart';
 import 'membership.dart';

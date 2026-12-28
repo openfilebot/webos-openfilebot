@@ -60,6 +60,9 @@ final class Library extends ChangeNotifier {
       _loaded = true;
     } on HavenException catch (error) {
       _error = error;
+    } on Object catch (error) {
+      _error = HavenException(HavenErrorCode.badResponse, 'Could not read the index',
+          cause: error);
     } finally {
       _loading = false;
       notifyListeners();

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../app/services.dart';
+import '../core/errors.dart';
 import '../core/format.dart';
 import '../domain/gate.dart';
 import '../state/deposit.dart';
@@ -51,7 +52,10 @@ class _AddTokensScreenState extends State<AddTokensScreen> {
           builder: (context, _) {
             if (!services.wallet.isSignedIn) return const _SignInFirst();
             if (!services.library.hasLoaded) {
-              return const Center(child: PassingLight());
+              final error = services.library.error;
+              return error == null
+                  ? const Center(child: PassingLight())
+                  : _IndexFailed(error: error);
             }
             final shown = _browsing ? null : (_chosen ?? _preselected(services));
             if (shown != null) {
@@ -75,6 +79,34 @@ class _AddTokensScreenState extends State<AddTokensScreen> {
           },
         ),
       ),
+    );
+  }
+}
+
+class _IndexFailed extends StatelessWidget {
+  const _IndexFailed({required this.error});
+
+  final HavenException error;
+
+  @override
+  Widget build(BuildContext context) {
+    final services = ServicesScope.of(context);
+    final words = errorWords(error);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const BackButtonLine(autofocus: true),
+        const Spacer(),
+        Text(words.heading, style: Lettering.title),
+        const SizedBox(height: 2 * Space.unit),
+        SizedBox(width: 1280, child: Text(words.text, style: Lettering.body)),
+        const SizedBox(height: 4 * Space.unit),
+        TvButton(
+          label: 'Try again',
+          onPressed: () => unawaited(services.library.load(fresh: true)),
+        ),
+        const Spacer(),
+      ],
     );
   }
 }
@@ -247,7 +279,6 @@ class _DepositViewState extends State<_DepositView> {
   @override
   Widget build(BuildContext context) {
     final community = widget.community;
-    final gate = community.gate;
     return ListenableBuilder(
       listenable: Listenable.merge([_deposit, _services.membership]),
       builder: (context, _) {
