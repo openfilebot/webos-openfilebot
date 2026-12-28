@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-final class NativeFailure implements Exception {
+base class NativeFailure implements Exception {
   const NativeFailure(this.message);
 
   final String message;

@@ -205,10 +205,11 @@ impl SpillCache {
         let (safe, key) = Self::key(piece, idx);
         {
             let mut st = self.state.lock().unwrap();
+            st.tick += 1;
+            let tick = st.tick;
             if let Some(existing) = st.entries.get_mut(&key) {
                 if existing.size == data.len() as u64 {
-                    st.tick += 1;
-                    existing.tick = st.tick;
+                    existing.tick = tick;
                     return;
                 }
             }
