@@ -1,0 +1,12 @@
+[package]
+name = "foc-ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+foc-core = { path = "../foc-core" }
+foc-cache = { path = "../foc-cache" }
+tokio = { version = "1", features = ["rt-multi-thread"] }

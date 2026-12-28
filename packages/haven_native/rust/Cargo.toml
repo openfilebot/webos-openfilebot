@@ -28,6 +28,9 @@ bip32 = { version = "0.5.3", default-features = false, features = ["secp256k1", 
 bip39 = { version = "2.1.0", features = ["zeroize"] }
 k256 = { version = "0.13.4", default-features = false, features = ["arithmetic", "ecdsa", "sha256", "std"] }
 serde_json = "1.0.140"
+# foc-local-first-rs engine (vendored; see vendor/VENDORED.md and tool/sync_foc_vendor.sh).
+# Re-exported from lib.rs so foc_* symbols ship inside libhaven_native.so.
+foc-ffi = { path = "vendor/foc-ffi" }
 sha3 = "0.10.9"
 
 [profile.release]

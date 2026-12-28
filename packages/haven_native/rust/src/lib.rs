@@ -9,6 +9,17 @@
 pub mod device_wallet;
 pub mod ffi;
 
+// foc-local-first-rs retrieval engine (Mode A cache + Mode B media server).
+// The foc_* C ABI is re-exported so its #[no_mangle] symbols are linked into
+// libhaven_native.so alongside the haven_* ABI; Dart binds them via
+// package:haven_native/foc_native.dart (optional: absent on older builds).
+#[allow(unused_imports)]
+pub use foc_ffi::{
+    foc_abi_version, foc_cache_free, foc_cache_get, foc_cache_get_ex, foc_cache_new, foc_free_bytes,
+    foc_last_error, foc_media_publish_fee_piece, foc_media_publish_piece, foc_media_publish_piece_ex,
+    foc_media_server_free, foc_media_server_new, foc_media_withdraw,
+};
+
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit as BlockKeyInit};
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
