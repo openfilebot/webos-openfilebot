@@ -783,7 +783,7 @@ pub extern "C" fn foc_file_serve(
     out_len: *mut usize,
 ) -> c_int {
     match guard_coded(|| {
-        let (cache_handle, session, _, _) = clone_file_session(file_handle)?;
+        let (cache_handle, session, runtime, _) = clone_file_session(file_handle)?;
         if session.needs_key() {
             return Err(FfiError {
                 code: MediaErrorCode::KeyRejected,
@@ -803,8 +803,13 @@ pub extern "C" fn foc_file_serve(
             }
         }
         let fid = file_handle as i64;
-        server.publish(fid, session.clone(), session.mime());
-        session.start_prefetcher(Some(Arc::downgrade(&server)), fid);
+        let mime = session.mime().to_string();
+        // start_prefetcher calls tokio::spawn, which requires a runtime context;
+        // foc_file_serve runs on a bare FFI thread, so hop onto the cache runtime.
+        runtime.block_on(async {
+            server.publish(fid, session.clone(), &mime);
+            session.start_prefetcher(Some(Arc::downgrade(&server)), fid);
+        });
         let url = server.url_of(fid);
         set_out_bytes(url.into_bytes(), out_ptr, out_len).map_err(FfiError::from)
     }) {
