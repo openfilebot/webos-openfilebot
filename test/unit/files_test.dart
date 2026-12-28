@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import 'package:haven_lgtv_openfilebot/content/fee_source.dart';
 import 'package:haven_lgtv_openfilebot/content/file_locator.dart';
 import 'package:haven_lgtv_openfilebot/content/media_server.dart';
 import 'package:haven_lgtv_openfilebot/content/range_fetcher.dart';
+import 'package:haven_lgtv_openfilebot/content/stream_buffer.dart';
 import 'package:haven_lgtv_openfilebot/core/bytes.dart';
 import 'package:haven_lgtv_openfilebot/core/errors.dart';
 import 'package:haven_lgtv_openfilebot/domain/chain.dart';
@@ -187,11 +189,170 @@ void main() {
 
     test('says when nobody has the file', () async {
       serve();
-      final source = RangeFetcher(HttpClient(), [at('/missing')]);
+      final source = RangeFetcher(
+        HttpClient(),
+        [at('/missing')],
+        initialRetryDelay: const Duration(milliseconds: 5),
+      );
       await expectLater(
           source.length(),
           throwsA(isA<HavenException>()
               .having((error) => error.code, 'code', HavenErrorCode.pieceUnavailable)));
+    });
+
+    test('resumes a block from the byte where a flaky connection dropped', () async {
+      final askedStarts = <int>[];
+      var dropNext = true;
+      host.listen((request) async {
+        final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(request.headers.value('range')!)!;
+        final start = int.parse(match.group(1)!);
+        final end = min(int.parse(match.group(2)!) + 1, data.length);
+        askedStarts.add(start);
+
+        if (dropNext && start == 0) {
+          dropNext = false;
+          const cutAt = 180 * 1024;
+          final socket = await request.response.detachSocket(writeHeaders: false);
+          socket.add('HTTP/1.1 206 Partial Content\r\n'
+                  'Content-Range: bytes $start-${end - 1}/${data.length}\r\n'
+                  'Content-Length: ${end - start}\r\n'
+                  'Connection: close\r\n\r\n'
+              .codeUnits);
+          socket.add(Uint8List.sublistView(data, start, start + cutAt));
+          await socket.flush();
+          socket.destroy();
+          return;
+        }
+
+        request.response
+          ..statusCode = 206
+          ..headers.set('content-range', 'bytes $start-${end - 1}/${data.length}')
+          ..add(Uint8List.sublistView(data, start, end));
+        await request.response.close();
+      });
+
+      final source = RangeFetcher(
+        HttpClient(),
+        [at('/flaky')],
+        maxConcurrent: 1,
+        initialRetryDelay: const Duration(milliseconds: 10),
+      );
+      addTearDown(source.close);
+      final read = await source.read(0, RangeFetcher.blockSize);
+      expect(read, data.sublist(0, RangeFetcher.blockSize));
+      expect(askedStarts.take(2), [0, 180 * 1024]);
+    });
+
+    test('rides out temporary 503 outages across backoff rounds', () async {
+      var attempts = 0;
+      host.listen((request) async {
+        attempts++;
+        if (attempts <= 3) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
+          await request.response.close();
+          return;
+        }
+        final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(request.headers.value('range')!)!;
+        final start = int.parse(match.group(1)!);
+        final end = min(int.parse(match.group(2)!) + 1, data.length);
+        request.response
+          ..statusCode = 206
+          ..headers.set('content-range', 'bytes $start-${end - 1}/${data.length}')
+          ..add(Uint8List.sublistView(data, start, end));
+        await request.response.close();
+      });
+
+      final source = RangeFetcher(
+        HttpClient(),
+        [at('/recovering')],
+        initialRetryDelay: const Duration(milliseconds: 5),
+      );
+      addTearDown(source.close);
+      expect(await source.read(0, 64), data.sublist(0, 64));
+      expect(attempts, 4);
+    });
+
+    test('cancels queued stale prefetches when a seek jumps ahead', () async {
+      final big = Uint8List.fromList(
+          List.generate(RangeFetcher.blockSize * 16, (i) => (i * 13) % 256));
+      final holdBlock1 = Completer<void>();
+      final requestedBlocks = <int>[];
+
+      host.listen((request) async {
+        final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(request.headers.value('range')!)!;
+        final start = int.parse(match.group(1)!);
+        final end = min(int.parse(match.group(2)!) + 1, big.length);
+        final blockIndex = start ~/ RangeFetcher.blockSize;
+        requestedBlocks.add(blockIndex);
+        if (blockIndex == 1) await holdBlock1.future;
+        request.response
+          ..statusCode = 206
+          ..headers.set('content-range', 'bytes $start-${end - 1}/${big.length}')
+          ..add(Uint8List.sublistView(big, start, end));
+        await request.response.close();
+      });
+
+      final source = RangeFetcher(HttpClient(), [at('/seek')], maxConcurrent: 1);
+      addTearDown(source.close);
+
+      // Reading block 0 queues blocks 1 and 2 as read-ahead; block 1 enters flight and block 2 waits.
+      expect(await source.read(0, 32), big.sublist(0, 32));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Seeking to block 14 should drop queued block 2 so block 14 runs immediately after block 1.
+      final seekFuture = source.read(14 * RangeFetcher.blockSize, 32);
+      holdBlock1.complete();
+      expect(await seekFuture,
+          big.sublist(14 * RangeFetcher.blockSize, 14 * RangeFetcher.blockSize + 32));
+      expect(requestedBlocks.contains(2), isFalse);
+    });
+  });
+
+  group('stream buffer', () {
+    test('keeps filling ahead while playback is paused, and ignores tail metadata probes',
+        () async {
+      const pageSize = 64 * 1024;
+      final raw = Uint8List.fromList(List.generate(pageSize * 12, (i) => (i * 3) % 251));
+      final buffer = StreamBuffer(
+        MemorySource(raw),
+        pageSize: pageSize,
+        aheadPages: 4,
+        behindPages: 1,
+      );
+      addTearDown(buffer.close);
+
+      // Read a small slice at byte 0 and then pause (no further reads).
+      expect(await buffer.read(0, 1024), raw.sublist(0, 1024));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      final afterPause = buffer.status!;
+      expect(afterPause.cursor, 1024);
+      expect(afterPause.bufferedEnd, 4 * pageSize);
+      expect(afterPause.bufferedAhead, 4 * pageSize - 1024);
+
+      // A demuxer probe of the last kilobyte (moov / Cues) must not move the forward cursor.
+      final tailAt = raw.length - 1024;
+      expect(await buffer.read(tailAt, 1024), raw.sublist(tailAt));
+      expect(buffer.status!.cursor, 1024);
+      expect(buffer.status!.bufferedEnd, 4 * pageSize);
+    });
+
+    test('slides its window across a long stream without losing data', () async {
+      const pageSize = 16 * 1024;
+      final raw = Uint8List.fromList(List.generate(pageSize * 15 + 777, (i) => (i * 11) % 253));
+      final buffer = StreamBuffer(
+        MemorySource(raw),
+        pageSize: pageSize,
+        aheadPages: 3,
+        behindPages: 1,
+      )..start();
+      addTearDown(buffer.close);
+
+      for (var at = 0; at < raw.length; at += 10000) {
+        final take = min(10000, raw.length - at);
+        expect(await buffer.read(at, take), raw.sublist(at, at + take));
+      }
+      expect(buffer.status!.bufferedEnd, raw.length);
     });
   });
 

@@ -144,6 +144,7 @@ final class FeeSource implements ByteSource {
 
   static const _tag = 16;
   static const _kept = 6;
+  static const _maxKeptBytes = 16 << 20;
   static const _maxSingle = 32 << 20;
 
   /// Reads the envelope, or returns null when the file is not encrypted this way.
@@ -211,7 +212,10 @@ final class FeeSource implements ByteSource {
     opening.then((_) {}, onError: (Object _) {
       if (identical(_opened[index], opening)) _opened.remove(index);
     });
-    while (_opened.length > _kept) {
+    final maxChunks = _envelope.isStream && _envelope.chunkSize > 0
+        ? max(2, min(_kept, _maxKeptBytes ~/ _envelope.chunkSize))
+        : 1;
+    while (_opened.length > maxChunks) {
       _opened.remove(_opened.keys.first);
     }
     return opening;

@@ -25,6 +25,7 @@ final class FblSource implements ByteSource {
   static const _maxManifest = 64 << 20;
   static const _maxLeaves = 1000000;
   static const _maxDepth = 10;
+  static const _warmLead = 8 << 20;
   static const _marker = 'haven_fbl_piece_index';
 
   /// Returns [source] unchanged unless it holds a large-file manifest.
@@ -113,13 +114,20 @@ final class FblSource implements ByteSource {
   @override
   Future<Uint8List> read(int offset, int count) async {
     checkRange(offset, count, _length);
+    if (count == 0) return Uint8List(0);
     final out = Uint8List(count);
     var written = 0;
     for (var i = _leafAt(offset); written < count; i++) {
+      final leafLength = _leaves[i].length;
       final skip = offset + written - _starts[i];
-      final take = min(count - written, _leaves[i].length - skip);
+      final take = min(count - written, leafLength - skip);
       if (take <= 0) continue;
-      out.setAll(written, await (await _leaf(i)).read(skip, take));
+      final piece = await _leaf(i);
+      if (i + 1 < _leaves.length && skip + take >= leafLength - _warmLead) {
+        // Index the next CAR piece ahead of the boundary so crossing over does not stall.
+        _leaf(i + 1).ignore();
+      }
+      out.setAll(written, await piece.read(skip, take));
       written += take;
     }
     return out;

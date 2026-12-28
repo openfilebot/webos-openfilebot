@@ -249,15 +249,22 @@ final class CarSource implements ByteSource {
   @override
   Future<Uint8List> read(int offset, int count) async {
     checkRange(offset, count, _length);
-    final out = Uint8List(count);
+    if (count == 0) return Uint8List(0);
+    final slices = <({int to, Future<Uint8List> bytes})>[];
     var written = 0;
     for (var i = _extentAt(offset); written < count; i++) {
       final extent = _extents[i];
       final skip = offset + written - extent.logical;
       final take = min(count - written, extent.length - skip);
       if (take <= 0) continue;
-      out.setAll(written, await _inner.read(extent.at + skip, take));
+      slices.add((to: written, bytes: _inner.read(extent.at + skip, take)));
       written += take;
+    }
+    if (slices.length == 1) return slices.single.bytes;
+    final parts = await Future.wait([for (final slice in slices) slice.bytes]);
+    final out = Uint8List(count);
+    for (var i = 0; i < slices.length; i++) {
+      out.setAll(slices[i].to, parts[i]);
     }
     return out;
   }

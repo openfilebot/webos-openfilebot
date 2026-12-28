@@ -254,6 +254,18 @@ final class FakeFile implements ContentFile {
   Future<Uint8List> readWhole({required int limit}) async => bytes;
 
   @override
+  Future<BufferStatus?> bufferStatus() async => (
+        length: bytes.length,
+        cursor: 0,
+        bufferedEnd: bytes.length,
+        bufferedAhead: bytes.length,
+      );
+
+  @override
+  Future<BufferStatus> warmup({int? offset, int minBytes = 512 * 1024}) async =>
+      (await bufferStatus())!;
+
+  @override
   void close() => isClosed = true;
 
   @override

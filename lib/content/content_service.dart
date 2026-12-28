@@ -10,6 +10,9 @@ import 'audio_tag.dart';
 import 'content_worker.dart';
 import 'file_locator.dart';
 import 'storage_hosts.dart';
+import 'stream_buffer.dart';
+
+export 'stream_buffer.dart' show BufferStatus;
 
 /// Opens files through the content isolate, starting it on first use and again if it stops.
 interface class ContentService {
@@ -120,6 +123,14 @@ interface class ContentFile {
 
   /// Why the player stopped, when the reason is on our side of it.
   Future<HavenException?> trouble() => _service._ask((id) => AskTrouble(id, _file));
+
+  /// How far ahead of the stream cursor bytes are already buffered in memory.
+  Future<BufferStatus?> bufferStatus() => _service._ask((id) => AskBuffer(id, _file));
+
+  /// Pre-fills at least [minBytes] at [offset] (or the current cursor) before starting or
+  /// resuming playback.
+  Future<BufferStatus> warmup({int? offset, int minBytes = 512 * 1024}) =>
+      _service._ask((id) => WarmupFile(id, _file, offset: offset, minBytes: minBytes));
 
   void close() {
     if (_closed) return;

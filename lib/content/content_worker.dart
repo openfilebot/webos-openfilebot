@@ -16,6 +16,7 @@ import 'fee_source.dart';
 import 'file_locator.dart';
 import 'media_server.dart';
 import 'range_fetcher.dart';
+import 'stream_buffer.dart';
 
 /// What the app asks for. Each request gets exactly one [WorkerReply].
 sealed class WorkerRequest {
@@ -71,6 +72,18 @@ final class AskTrouble extends WorkerRequest {
   const AskTrouble(super.id, super.file);
 }
 
+/// Replies with the current read-ahead window: `BufferStatus?`.
+final class AskBuffer extends WorkerRequest {
+  const AskBuffer(super.id, super.file);
+}
+
+/// Ensures bytes at [offset] (or the current cursor) are buffered in memory: `BufferStatus`.
+final class WarmupFile extends WorkerRequest {
+  const WarmupFile(super.id, super.file, {this.offset, this.minBytes = 512 * 1024});
+  final int? offset;
+  final int minBytes;
+}
+
 /// Replies with nothing.
 final class CloseFile extends WorkerRequest {
   const CloseFile(super.id, super.file);
@@ -106,7 +119,9 @@ final class _ContentWorker {
   final MediaServer _server;
   final _files = <int, _OpenFile>{};
   final _http = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15)
+    ..connectionTimeout = const Duration(seconds: 12)
+    ..idleTimeout = const Duration(seconds: 30)
+    ..maxConnectionsPerHost = 4
     ..userAgent = 'haven-lgtv/1.0';
 
   Future<WorkerReply> answer(WorkerRequest request) async {
@@ -146,12 +161,13 @@ final class _ContentWorker {
         wipe(key);
         return null;
       case ServeFile():
-        _server.publish(request.file, file.readable, file.mime);
+        final stream = file.stream ??= StreamBuffer(file.readable)..start();
+        _server.publish(request.file, stream, file.mime);
         return _server.urlOf(request.file);
       case ReadFile(:final limit):
         return TransferableTypedData.fromList([await file.readWhole(limit)]);
       case ReadAudioTag():
-        return AudioTag.read(file.readable);
+        return AudioTag.read(file.stream ?? file.readable);
       case OpenPdf(:final limit):
         file.pdf ??= PdfDocument.open(await file.readWhole(limit));
         return file.pdf!.pages;
@@ -165,6 +181,13 @@ final class _ContentWorker {
       case AskTrouble():
         final trouble = _server.troubleWith(request.file);
         return trouble == null ? null : HavenException(trouble.code, trouble.detail);
+      case AskBuffer():
+        return file.stream?.status;
+      case WarmupFile(:final offset, :final minBytes):
+        final stream = file.stream ??= StreamBuffer(file.readable)..start();
+        final status = await stream.warmup(offset: offset, minBytes: minBytes);
+        _server.clearTrouble(request.file);
+        return status;
     }
   }
 
@@ -207,6 +230,7 @@ final class _OpenFile {
 
   /// Set while the file is still locked.
   FeeEnvelope? envelope;
+  StreamBuffer? stream;
   PdfDocument? pdf;
   bool isClosed = false;
 
@@ -228,6 +252,11 @@ final class _OpenFile {
   void close() {
     isClosed = true;
     pdf?.close();
-    source.close();
+    final buffered = stream;
+    if (buffered != null) {
+      buffered.close();
+    } else {
+      source.close();
+    }
   }
 }

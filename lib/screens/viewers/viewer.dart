@@ -25,25 +25,39 @@ Widget viewerFor(ContentFile file, {required Duration startAt}) => switch (file.
 
 /// Something went wrong after the door opened.
 class ViewerProblem extends StatelessWidget {
-  const ViewerProblem({super.key, required this.words});
+  const ViewerProblem({super.key, required this.words, this.onRetry});
 
   final DoorWords words;
+  final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: Palette.soot,
-        child: SafeFrame(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(words.heading, style: Lettering.title),
-              const SizedBox(height: 2 * Space.unit),
-              SizedBox(width: 1200, child: Text(words.text, style: Lettering.body)),
-              const SizedBox(height: 4 * Space.unit),
-              const BackButtonLine(autofocus: true),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    final retry = onRetry;
+    return ColoredBox(
+      color: Palette.soot,
+      child: SafeFrame(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(words.heading, style: Lettering.title),
+            const SizedBox(height: 2 * Space.unit),
+            SizedBox(width: 1200, child: Text(words.text, style: Lettering.body)),
+            const SizedBox(height: 4 * Space.unit),
+            if (retry == null)
+              const BackButtonLine(autofocus: true)
+            else
+              Wrap(
+                spacing: 2 * Space.unit,
+                runSpacing: 2 * Space.unit,
+                children: [
+                  TvButton(label: 'Try again', autofocus: true, onPressed: retry),
+                  const BackButtonLine(),
+                ],
+              ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

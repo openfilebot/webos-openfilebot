@@ -44,6 +44,8 @@ final class MediaServer {
   /// Why the last read failed. The player itself only sees a dropped connection.
   HavenException? troubleWith(int file) => _files[file]?.trouble;
 
+  void clearTrouble(int file) => _files[file]?.trouble = null;
+
   Future<void> _serve(HttpRequest request) async {
     final response = request.response;
     final served = _find(request.uri);
@@ -92,6 +94,11 @@ final class MediaServer {
   /// decrypting for one.
   Future<void> _stream(_Served served, HttpResponse response, int start, int end) async {
     final socket = await response.detachSocket();
+    try {
+      socket.setOption(SocketOption.tcpNoDelay, true);
+    } on SocketException {
+      // Loopback optimization only.
+    }
     final stream = _Stream(socket);
     unawaited(socket.done.then((_) => stream.stop(), onError: (Object _) => stream.stop()));
     served.streams.add(stream);
@@ -99,6 +106,7 @@ final class MediaServer {
     try {
       for (var at = start; at < end && !stream.stopped;) {
         final chunk = await served.source.read(at, min(_step, end - at));
+        served.trouble = null;
         if (stream.stopped) return;
         socket.add(chunk);
         await socket.flush(); // Waits for the player, so nothing piles up in memory.

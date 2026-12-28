@@ -142,7 +142,7 @@ class _VideoViewerState extends State<VideoViewer> {
   @override
   Widget build(BuildContext context) {
     final problem = _playback.problem;
-    if (problem != null) return ViewerProblem(words: problem);
+    if (problem != null) return ViewerProblem(words: problem, onRetry: _playback.retry);
     final next = _next;
     return PopScope(
       canPop: !_shown,

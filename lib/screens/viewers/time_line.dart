@@ -64,7 +64,12 @@ class _TimeLineState extends State<TimeLine> {
                     playback.length * (details.localPosition.dx / constraints.maxWidth)),
                 child: CustomPaint(
                   size: Size(constraints.maxWidth, Space.target),
-                  painter: _LinePainter(playback.progress, widget.marks, light != Light.off),
+                  painter: _LinePainter(
+                    playback.progress,
+                    playback.buffered,
+                    widget.marks,
+                    light != Light.off,
+                  ),
                 ),
               ),
             ),
@@ -80,9 +85,10 @@ class _TimeLineState extends State<TimeLine> {
 }
 
 class _LinePainter extends CustomPainter {
-  const _LinePainter(this.progress, this.marks, this.lit);
+  const _LinePainter(this.progress, this.buffered, this.marks, this.lit);
 
   final double progress;
+  final double buffered;
   final List<double> marks;
   final bool lit;
 
@@ -91,10 +97,16 @@ class _LinePainter extends CustomPainter {
     final thick = lit ? 20.0 : 10.0;
     final line = Rect.fromLTWH(0, (size.height - thick) / 2, size.width, thick);
     final at = size.width * progress;
-    canvas
-      ..drawRect(line, Paint()..color = Palette.chalk.withValues(alpha: 0.28))
-      ..drawRect(Rect.fromLTWH(0, line.top, at, thick),
-          Paint()..color = lit ? Palette.glow : Palette.chalk);
+    final bufferedAt = size.width * buffered.clamp(progress, 1.0);
+    canvas.drawRect(line, Paint()..color = Palette.chalk.withValues(alpha: 0.20));
+    if (bufferedAt > at) {
+      canvas.drawRect(
+        Rect.fromLTWH(at, line.top, bufferedAt - at, thick),
+        Paint()..color = Palette.chalk.withValues(alpha: 0.45),
+      );
+    }
+    canvas.drawRect(Rect.fromLTWH(0, line.top, at, thick),
+        Paint()..color = lit ? Palette.glow : Palette.chalk);
     for (final mark in marks) {
       if (mark <= 0 || mark >= 1) continue;
       canvas.drawRect(
@@ -110,7 +122,10 @@ class _LinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      progress != old.progress || lit != old.lit || marks != old.marks;
+      progress != old.progress ||
+      buffered != old.buffered ||
+      lit != old.lit ||
+      marks != old.marks;
 }
 
 /// The buttons shared by video and audio. Each has a matching key on the remote, and both do

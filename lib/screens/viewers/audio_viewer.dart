@@ -84,6 +84,10 @@ class _AudioViewerState extends State<AudioViewer> {
       unawaited(leaveViewer(context));
       return;
     }
+    if (_playback.problem != null && _dark != null) {
+      _stayAwake();
+      return;
+    }
     setState(() {});
   }
 
@@ -152,7 +156,7 @@ class _AudioViewerState extends State<AudioViewer> {
   @override
   Widget build(BuildContext context) {
     final problem = _playback.problem;
-    if (problem != null) return ViewerProblem(words: problem);
+    if (problem != null) return ViewerProblem(words: problem, onRetry: _playback.retry);
     final dark = _dark;
     return PopScope(
       canPop: dark == null,

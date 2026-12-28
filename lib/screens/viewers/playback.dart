@@ -1,18 +1,21 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../content/content_service.dart';
+import '../../core/errors.dart';
 import '../../state/settings.dart';
 import '../../ui/copy.dart';
 
 /// Plays a video or a recording and keeps its place. The only file that uses `video_player`, so
 /// that LG's implementation has one point of contact with the app.
 final class Playback extends ChangeNotifier {
-  Playback({required this.file, required this.places, required this.startAt}) {
+  Playback({required this.file, required this.places, required this.startAt})
+      : _lastPosition = startAt {
     _lifecycle = AppLifecycleListener(onHide: pause, onPause: pause);
-    unawaited(_open());
+    unawaited(_open(resumeFrom: startAt));
   }
 
   final ContentFile file;
@@ -20,33 +23,66 @@ final class Playback extends ChangeNotifier {
   final Duration startAt;
 
   static const _saveEvery = Duration(seconds: 10);
+  static const _pollEvery = Duration(seconds: 1);
 
   /// Seeking waits for the arrow to be let go, so holding it does not start a hundred seeks.
   static const _settle = Duration(milliseconds: 350);
 
+  static const _initialWarmBytes = 1024 * 1024;
+  static const _minCushionBytes = 512 * 1024;
+  static const _maxCushionBytes = 16 * 1024 * 1024;
+  static const _targetCushionSeconds = 6;
+  static const _maxRebufferHold = Duration(seconds: 8);
+  static const _maxAutoRecovers = 3;
+
   late final AppLifecycleListener _lifecycle;
   VideoPlayerController? _player;
+  Uri? _address;
   Timer? _saving;
+  Timer? _polling;
   Timer? _seeking;
   Duration? _target;
+  Duration _lastPosition;
+  Duration _knownLength = Duration.zero;
+  double _buffered = 0;
+  DateTime? _rebufferSince;
   DoorWords? _problem;
+  int _recoverAttempts = 0;
+  bool _wantsToPlay = true;
+  bool _rebuffering = false;
+  bool _recovering = false;
   bool _ready = false;
+  bool _everReady = false;
   bool _ended = false;
   bool _gone = false;
 
   bool get isReady => _ready;
   bool get hasEnded => _ended;
   DoorWords? get problem => _problem;
-  bool get isPlaying => _player?.value.isPlaying ?? false;
+
+  /// True while playing or holding briefly to build a buffer cushion before continuing.
+  bool get isPlaying => ((_player?.value.isPlaying ?? false) || _rebuffering || _recovering) && _wantsToPlay;
 
   /// Whether the person is waiting for something.
   bool get isWaiting =>
-      _problem == null && (!_ready || _target != null || (_player?.value.isBuffering ?? false));
+      _problem == null &&
+      (!_ready ||
+          _target != null ||
+          _rebuffering ||
+          _recovering ||
+          (_player?.value.isBuffering ?? false));
 
-  Duration get length => _player?.value.duration ?? Duration.zero;
+  Duration get length {
+    final live = _player?.value.duration ?? Duration.zero;
+    return live > Duration.zero ? live : _knownLength;
+  }
 
-  /// Where it is, or where it is about to be while seeking.
-  Duration get position => _target ?? _player?.value.position ?? startAt;
+  /// Where it is, or where it is about to be while seeking or recovering.
+  Duration get position {
+    if (_target != null) return _target!;
+    if (_recovering || !_ready) return _lastPosition;
+    return _player?.value.position ?? _lastPosition;
+  }
 
   /// 0 to 1.
   double get progress {
@@ -54,98 +90,333 @@ final class Playback extends ChangeNotifier {
     return all <= 0 ? 0 : (position.inMilliseconds / all).clamp(0, 1).toDouble();
   }
 
+  /// How far ahead of [progress] the stream buffer reaches, from 0 to 1.
+  double get buffered => max(progress, _buffered).clamp(0, 1).toDouble();
+
   double get aspectRatio => _player?.value.aspectRatio ?? 16 / 9;
 
   /// The moving picture, once there is one.
-  Widget? get picture => _ready ? VideoPlayer(_player!) : null;
+  Widget? get picture => _ready && _player != null ? VideoPlayer(_player!) : null;
 
-  Future<void> _open() async {
+  Future<void> _open({required Duration resumeFrom}) async {
     try {
-      final address = await file.serve();
+      final address = _address ??= await file.serve();
       if (_gone) return;
-      final player = _player = VideoPlayerController.networkUrl(address);
+      _startPolling();
+      if (resumeFrom <= Duration.zero) {
+        await file.warmup(offset: 0, minBytes: _initialWarmBytes);
+        if (_gone) return;
+      }
+      final player = VideoPlayerController.networkUrl(address);
+      _player = player;
       await player.initialize();
-      if (_gone) return;
-      if (startAt > Duration.zero && startAt < player.value.duration) {
-        await player.seekTo(startAt);
+      if (_gone) {
+        await player.dispose();
+        return;
+      }
+      if (player.value.duration > Duration.zero) {
+        _knownLength = player.value.duration;
+      }
+      if (resumeFrom > Duration.zero && resumeFrom < player.value.duration) {
+        await player.seekTo(resumeFrom);
+        _lastPosition = resumeFrom;
       }
       if (_gone) return;
       _ready = true;
+      _everReady = true;
+      _recovering = false;
       player.addListener(_onPlayer);
-      await player.play();
-      _saving = Timer.periodic(_saveEvery, (_) {
-        if (isPlaying) unawaited(_save());
+      if (_wantsToPlay) {
+        await player.play();
+      }
+      _saving ??= Timer.periodic(_saveEvery, (_) {
+        if (_player?.value.isPlaying ?? false) unawaited(_save());
       });
+      unawaited(_pollBuffer());
       _tell();
     } on Object {
-      await _fail();
+      await _handleFailure();
     }
   }
 
+  void _startPolling() {
+    _polling ??= Timer.periodic(_pollEvery, (_) => unawaited(_pollBuffer()));
+  }
+
   void _onPlayer() {
-    final value = _player!.value;
+    final player = _player;
+    if (player == null || _gone || _recovering) return;
+    final value = player.value;
     if (value.hasError) {
-      unawaited(_fail());
+      unawaited(_handleFailure());
       return;
     }
+    if (value.duration > Duration.zero) {
+      _knownLength = value.duration;
+    }
+    if (value.position > Duration.zero) {
+      if (value.position > _lastPosition + const Duration(seconds: 2)) {
+        // Sustained forward playback resets the transient recovery counter.
+        _recoverAttempts = 0;
+      }
+      _lastPosition = value.position;
+    }
+
     final atEnd = value.isCompleted ||
-        (value.duration > Duration.zero && value.position >= value.duration && !value.isPlaying);
-    if (atEnd && !_ended && _target == null) {
+        (value.duration > Duration.zero &&
+            value.position >= value.duration &&
+            !value.isPlaying &&
+            !value.isBuffering);
+    if (atEnd && !_ended && _target == null && !_rebuffering) {
       _ended = true;
+      _wantsToPlay = false;
       unawaited(_save());
+      _tell();
+      return;
+    }
+
+    // When the player runs dry mid-stream, pause briefly until a healthy cushion builds up so it
+    // does not stutter frame by frame on a slow connection.
+    if (_wantsToPlay &&
+        !_ended &&
+        _target == null &&
+        !_rebuffering &&
+        value.isBuffering &&
+        value.position > Duration.zero) {
+      _beginRebuffer();
+      return;
     }
     _tell();
   }
 
-  /// The player only knows that it stopped. The reason, if there is a better one, is on our side.
-  Future<void> _fail() async {
-    if (_gone || _problem != null) return;
-    _problem = playerWords;
+  void _beginRebuffer() {
+    if (_rebuffering || _gone || _player == null) return;
+    _rebuffering = true;
+    _rebufferSince = DateTime.now();
+    unawaited(_player!.pause());
+    _tell();
+    unawaited(_pollBuffer());
+  }
+
+  Future<void> _pollBuffer() async {
+    if (_gone || _problem != null || _target != null) return;
+    BufferStatus? status;
     try {
-      final trouble = await file.trouble();
-      if (trouble != null) _problem = errorWords(trouble);
+      status = await file.bufferStatus();
+    } on Object {
+      return;
+    }
+    if (_gone || status == null || status.length <= 0) return;
+
+    final nextBuffered = status.bufferedEnd >= status.length
+        ? 1.0
+        : (progress + status.bufferedAhead / status.length).clamp(0.0, 1.0);
+    final changed = (nextBuffered - _buffered).abs() >= 0.002;
+    _buffered = nextBuffered;
+
+    if (_rebuffering && _wantsToPlay && !_recovering && _target == null) {
+      final remaining = max(0, status.length - status.cursor);
+      final target = min(remaining, _cushionBytesFor(status.length));
+      final waited = DateTime.now().difference(_rebufferSince ?? DateTime.now());
+      final minEscape = min(remaining, _minCushionBytes);
+      final ready = status.bufferedAhead >= target ||
+          status.bufferedEnd >= status.length ||
+          (waited >= _maxRebufferHold && status.bufferedAhead >= minEscape);
+      if (ready) {
+        _rebuffering = false;
+        _rebufferSince = null;
+        final player = _player;
+        if (player != null && !_gone && _wantsToPlay) {
+          await player.play();
+        }
+        _tell();
+        return;
+      }
+    }
+
+    if (changed) _tell();
+  }
+
+  int _cushionBytesFor(int totalBytes) {
+    final seconds = length.inSeconds;
+    if (seconds <= 0 || totalBytes <= 0) return 2 * 1024 * 1024;
+    final bytesPerSecond = totalBytes ~/ max(1, seconds);
+    return (bytesPerSecond * _targetCushionSeconds).clamp(_minCushionBytes, _maxCushionBytes);
+  }
+
+  /// Attempts to ride out a dropped connection by re-warming the stream and reopening the player
+  /// at [_lastPosition] before giving up and showing an error screen.
+  Future<void> _handleFailure() async {
+    if (_gone || _problem != null || _recovering) return;
+    HavenException? trouble;
+    try {
+      trouble = await file.trouble();
     } on Exception {
-      // The general words will do.
+      // Fall back to player state.
+    }
+
+    final transient = trouble == null ||
+        trouble.code == HavenErrorCode.network ||
+        trouble.code == HavenErrorCode.rateLimited ||
+        trouble.code == HavenErrorCode.pieceUnavailable;
+
+    if (_everReady && transient && _recoverAttempts < _maxAutoRecovers) {
+      await _recover();
+      return;
+    }
+    await _fail(trouble);
+  }
+
+  Future<void> _recover() async {
+    _recovering = true;
+    _rebuffering = false;
+    _rebufferSince = null;
+    final resumeAt = _target ?? _lastPosition;
+    _tell();
+
+    final previous = _player;
+    _player = null;
+    _ready = false;
+    previous?.removeListener(_onPlayer);
+    try {
+      await previous?.dispose();
+    } on Exception {
+      // Replaced below.
+    }
+
+    while (!_gone && _recoverAttempts < _maxAutoRecovers) {
+      final attempt = _recoverAttempts++;
+      final waitMs = 1500 * (1 << attempt);
+      await Future<void>.delayed(Duration(milliseconds: waitMs));
+      if (_gone) return;
+      try {
+        await file.warmup(minBytes: _minCushionBytes);
+        if (_gone) return;
+        await _open(resumeFrom: resumeAt);
+        return;
+      } on Object {
+        // Next recovery round, if any remain.
+      }
+    }
+
+    if (_gone) return;
+    _recovering = false;
+    HavenException? trouble;
+    try {
+      trouble = await file.trouble();
+    } on Exception {
+      // General words below.
+    }
+    await _fail(trouble);
+  }
+
+  /// The player only knows that it stopped. The reason, if there is a better one, is on our side.
+  Future<void> _fail([HavenException? knownTrouble]) async {
+    if (_gone || _problem != null) return;
+    _rebuffering = false;
+    _recovering = false;
+    _problem = knownTrouble == null ? playerWords : errorWords(knownTrouble);
+    if (knownTrouble == null) {
+      try {
+        final trouble = await file.trouble();
+        if (trouble != null) _problem = errorWords(trouble);
+      } on Exception {
+        // The general words will do.
+      }
     }
     if (!_gone) await _save();
     _tell();
   }
 
+  /// Called when the viewer chooses "Try again" after a prolonged outage.
+  void retry() {
+    if (_gone || _problem == null) return;
+    final resumeAt = _lastPosition;
+    final previous = _player;
+    _player = null;
+    _ready = false;
+    _ended = false;
+    _problem = null;
+    _rebuffering = false;
+    _recovering = false;
+    _recoverAttempts = 0;
+    _wantsToPlay = true;
+    _tell();
+    previous?.removeListener(_onPlayer);
+    unawaited(Future(() async {
+      try {
+        await previous?.dispose();
+      } on Exception {
+        // Ignored before reopening.
+      }
+      if (!_gone) await _open(resumeFrom: resumeAt);
+    }));
+  }
+
   void toggle() => isPlaying ? pause() : play();
 
   void play() {
-    if (!_ready || _ended) return;
+    if (_ended || _problem != null) return;
+    _wantsToPlay = true;
+    if (_recovering) {
+      _tell();
+      return;
+    }
+    if (_rebuffering) {
+      unawaited(_pollBuffer());
+      return;
+    }
+    if (!_ready) return;
     unawaited(_player!.play());
+    _tell();
   }
 
   void pause() {
-    if (!_ready || !isPlaying) return;
-    unawaited(_player!.pause());
-    unawaited(_save());
+    _wantsToPlay = false;
+    final wasHolding = _rebuffering;
+    _rebuffering = false;
+    _rebufferSince = null;
+    if (_ready && (_player?.value.isPlaying ?? false)) {
+      unawaited(_player!.pause());
+    }
+    if (_ready || wasHolding) {
+      unawaited(_save());
+      _tell();
+    }
   }
 
   void seekBy(Duration by) => seekTo(position + by);
 
   void seekTo(Duration to) {
-    if (!_ready || _ended || length <= Duration.zero) return;
+    if ((!_ready && !_recovering) || _ended || length <= Duration.zero) return;
     // Stops just short of the end: overshooting must not count as having finished.
     final last = length - const Duration(seconds: 2);
     _target = to < Duration.zero || last < Duration.zero ? Duration.zero : (to > last ? last : to);
+    _lastPosition = _target!;
+    _buffered = 0;
+    _rebuffering = false;
+    _rebufferSince = null;
     _seeking?.cancel();
-    _seeking = Timer(_settle, () => unawaited(_seek()));
+    if (!_recovering) {
+      _seeking = Timer(_settle, () => unawaited(_seek()));
+    }
     _tell();
   }
 
   Future<void> _seek() async {
     final target = _target;
-    if (target == null || _gone) return;
+    if (target == null || _gone || _player == null) return;
     try {
       await _player!.seekTo(target);
+      if (_wantsToPlay && !_gone && !(_player?.value.isPlaying ?? false)) {
+        await _player!.play();
+      }
     } on Exception {
       // It carries on from where it was.
     }
     // Another seek may have begun meanwhile.
     if (_target == target) _target = null;
+    unawaited(_pollBuffer());
     _tell();
   }
 
@@ -157,9 +428,10 @@ final class Playback extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (_ready) unawaited(_save());
+    if (_ready || _everReady) unawaited(_save());
     _gone = true;
     _saving?.cancel();
+    _polling?.cancel();
     _seeking?.cancel();
     _lifecycle.dispose();
     final player = _player;
