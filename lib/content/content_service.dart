@@ -36,8 +36,7 @@ interface class ContentService {
       focCacheDir: _focCacheDir,
       mime: item.mime ?? 'application/octet-stream',
       isSealed: item.isSealed,
-      pieceCid: item.pieceCid,
-      rootCid: item.rootCid,
+      pieceCid: item.pieceCid!,
       sizeBytes: item.sizeBytes,
     );
     file._needsKey = await _ask<bool>((id) => PrepareFile(id, file._file, locator));

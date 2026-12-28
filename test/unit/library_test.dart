@@ -59,6 +59,17 @@ void main() {
       expect(neighbouringLetter(arranged, 4, 1), 4);
     });
 
+    test('only a piece CID gives a file bytes: no IPFS-root fallback', () {
+      Map<String, Object?> rowWith(String name, String value) =>
+          flattenRow(indexRow('A film', 1))..[name] = value;
+      final clearOnly = itemsFrom([rowWith('fcid', piece)], testnetIndex: false, headBlock: 1000);
+      expect(clearOnly.single.pieceCid, isNull);
+      expect(clearOnly.single.hasBytes, isFalse);
+      final withPiece = itemsFrom([rowWith('piece', piece)], testnetIndex: false, headBlock: 1000);
+      expect(withPiece.single.pieceCid, piece);
+      expect(withPiece.single.hasBytes, isTrue);
+    });
+
     test('drop what has expired', () {
       final row = flattenRow(indexRow('Gone', 1))..['expiresAtBlock'] = 999;
       expect(itemsFrom([row], testnetIndex: false, headBlock: 1000), isEmpty);

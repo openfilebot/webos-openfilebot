@@ -28,7 +28,6 @@ final class MediaItem {
     this.duration,
     this.sizeBytes,
     this.pieceCid,
-    this.rootCid,
     this.record,
     this.recordUnreadable = false,
     this.gate,
@@ -51,11 +50,9 @@ final class MediaItem {
   final Duration? duration;
   final int? sizeBytes;
 
-  /// Filecoin piece, for sealed files.
+  /// Filecoin piece CID: the one address retrieval knows. Every file,
+  /// sealed or clear, is fetched as a piece or not at all.
   final String? pieceCid;
-
-  /// IPFS root, for files published in the clear.
-  final String? rootCid;
 
   final GateRecord? record;
 
@@ -68,7 +65,7 @@ final class MediaItem {
   final DateTime? expiresAt;
 
   bool get isSealed => record != null || recordUnreadable;
-  bool get hasBytes => pieceCid != null || rootCid != null;
+  bool get hasBytes => pieceCid != null;
   DocumentFormat? get documentFormat => documentFormatOf(mime);
 }
 

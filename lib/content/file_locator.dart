@@ -11,8 +11,7 @@ final class FileLocator {
     required this.mime,
     required this.isSealed,
     required this.focCacheDir,
-    this.pieceCid,
-    this.rootCid,
+    required this.pieceCid,
     this.sizeBytes,
   });
 
@@ -24,8 +23,7 @@ final class FileLocator {
   final String focCacheDir;
   final String mime;
   final bool isSealed;
-  final String? pieceCid;
-  final String? rootCid;
+  final String pieceCid;
 
   /// Declared size when the index knows it; the native engine otherwise
   /// learns the length from the piece CID or a ranged probe.

@@ -7,7 +7,6 @@ import 'package:haven_native/haven_native.dart';
 import 'package:haven_native/pdfium.dart';
 
 import '../core/bytes.dart';
-import '../core/cid.dart';
 import '../core/errors.dart';
 import 'audio_tag.dart';
 import 'byte_source.dart';
@@ -134,7 +133,7 @@ final class _ContentWorker {
       throw const HavenException(HavenErrorCode.nativeLibraryMissing,
           'This build of the native library has no foc streaming engine');
     }
-    return _focCache = native.createCache(cacheDir, smartTv: true);
+    return _focCache = native.createCache(cacheDir);
   }
 
   Future<WorkerReply> answer(WorkerRequest request) async {
@@ -214,14 +213,7 @@ final class _ContentWorker {
           size: locator.pieceCid == cid ? (locator.sizeBytes ?? 0) : 0,
           calibration: locator.calibration,
         )));
-    final pieceCid = locator.pieceCid;
-    var source = pieceCid != null
-        ? piece(pieceCid)
-        : FocByteSource(NativePieceStream(foc.openIpfsStream(
-            locator.rootCid!,
-            raw: Cid.tryParse(locator.rootCid!)?.codec == Codec.raw,
-            calibration: locator.calibration,
-          )));
+    var source = piece(locator.pieceCid);
     final file = _files[request.file] = _OpenFile(source, locator.mime);
     try {
       source = file.source = await CarSource.open(source);

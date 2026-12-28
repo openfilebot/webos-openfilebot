@@ -134,7 +134,6 @@ MediaItem _item(Map<String, Object?> record, Map<String, Object?>? series, bool 
   final gate = sealed?.gate ?? _gate(record) ?? (series == null ? null : _gate(series));
 
   final piece = _text(record['piece']);
-  final root = _text(record['fcid']);
   final seconds = record['dur_s'];
   final size = record['size'];
   final block = record['createdAtBlock'];
@@ -164,7 +163,6 @@ MediaItem _item(Map<String, Object?> record, Map<String, Object?>? series, bool 
     duration: seconds is num && seconds > 0 ? Duration(seconds: seconds.round()) : null,
     sizeBytes: size is int && size > 0 ? size : null,
     pieceCid: piece != null && looksLikeCid(piece) ? piece : null,
-    rootCid: root != null && looksLikeCid(root) ? root : null,
     record: sealed,
     recordUnreadable: rawGate != null && sealed == null,
     gate: gate,
