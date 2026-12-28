@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../app/services.dart';
 import '../core/format.dart';
+import '../domain/gate.dart';
 import '../domain/media_item.dart';
 import '../domain/media_kind.dart';
 import '../state/opening.dart';
@@ -14,6 +15,7 @@ import '../ui/look.dart';
 import '../ui/selectable.dart';
 import '../ui/signs.dart';
 import 'account_screen.dart';
+import 'add_tokens_screen.dart';
 import 'viewers/viewer.dart';
 
 /// Stands between choosing something and seeing it. Opens at once when nothing needs saying.
@@ -73,6 +75,13 @@ class _DoorScreenState extends State<DoorScreen> {
     if (mounted && _services.wallet.isSignedIn) unawaited(_opening.begin());
   }
 
+  /// Sends the wallet's missing tokens: the deposit screen opens on this item's community.
+  Future<void> _addTokens(MembershipGate? gate) async {
+    await Navigator.of(context)
+        .push(FadeRoute<void>(builder: (_) => AddTokensScreen(gate: gate)));
+    if (mounted && _services.wallet.isSignedIn) unawaited(_opening.begin());
+  }
+
   void _back() => unawaited(Navigator.of(context).maybePop());
 
   @override
@@ -105,11 +114,8 @@ class _DoorScreenState extends State<DoorScreen> {
               isDeviceWallet: _services.wallet.isDevice),
           [
             if (reason == ShutReason.signIn) _button('Sign in', _signIn, first: true),
-            if (reason == ShutReason.notMember && _services.wallet.isDevice) ...[
-              _button('Show TV address', () {
-                unawaited(Navigator.of(context)
-                    .push(FadeRoute<void>(builder: (_) => const AccountScreen())));
-              }, first: true),
+            if (reason == ShutReason.notMember && _services.wallet.isSignedIn) ...[
+              _button('Add tokens', () => unawaited(_addTokens(gate)), first: true),
               _button('Check again', _opening.begin),
             ],
             if (reason == ShutReason.couldNotCheck)
@@ -117,7 +123,7 @@ class _DoorScreenState extends State<DoorScreen> {
             _button('Back', _back,
                 first: reason != ShutReason.signIn &&
                     reason != ShutReason.couldNotCheck &&
-                    !(reason == ShutReason.notMember && _services.wallet.isDevice)),
+                    !(reason == ShutReason.notMember && _services.wallet.isSignedIn)),
           ],
         ),
       DoorFailed(:final error) => (

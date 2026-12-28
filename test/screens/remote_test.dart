@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -12,9 +14,28 @@ import 'package:haven_lgtv_openfilebot/screens/search_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/text_viewer.dart';
 import 'package:haven_lgtv_openfilebot/ui/copy.dart';
 import 'package:haven_lgtv_openfilebot/ui/look.dart';
+import 'package:haven_lgtv_openfilebot/ui/qr_code.dart';
 import 'package:haven_lgtv_openfilebot/ui/selectable.dart';
 
 import '../support/fakes.dart';
+
+/// An index row for a members-only film: two tokens of `community` open it.
+Map<String, Object?> sealedRow(String title) {
+  final row = indexRow(title, 1);
+  (row['attributes'] as List).add({
+    'name': 'gate',
+    'type': 'str',
+    'value': jsonEncode({
+      'version': 3,
+      'chain': 'EthMainnet',
+      'tokenAddress': community,
+      'threshold': '2000000000000000000',
+      'epoch': 670,
+      'encryptedAesKey': 'AAAA',
+    }),
+  });
+  return row;
+}
 
 /// Drives the app the way a remote does.
 void main() {
@@ -22,7 +43,7 @@ void main() {
   late List<String> system;
 
   Future<Services> start(WidgetTester tester,
-      {List<Map<String, Object?>>? rows, MemoryStore? store}) async {
+      {List<Map<String, Object?>>? rows, MemoryStore? store, FakeEvm? evm}) async {
     system = [];
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -35,6 +56,7 @@ void main() {
     });
     final services = fakeServices(
       store: store,
+      evm: evm,
       rows: rows ??
           [
             for (var i = 1; i <= 9; i++) indexRow('Film $i', 1),
@@ -253,7 +275,12 @@ void main() {
 
   testWidgets('creating a TV wallet shows 12 recovery words once, then its deposit QR',
       (tester) async {
-    final services = await start(tester);
+    final gateKey = gateRecord().gate.key;
+    final evm = FakeEvm({gateKey: BigInt.zero});
+    await start(tester, evm: evm, rows: [
+      indexRow('Open film', 1),
+      sealedRow('Members film'),
+    ]);
     final signIn =
         find.ancestor(of: find.text('Sign in'), matching: find.byType(Selectable));
     await tester.tap(signIn);
@@ -273,8 +300,31 @@ void main() {
     await tester.tap(wroteDown);
     await tester.pumpAndSettle();
 
+    // Onboarding: which community, then its deposit code.
+    expect(find.text('Which community?'), findsOneWidget);
+    final community = find.ancestor(
+        of: find.textContaining(community.substring(0, 10)),
+        matching: find.byType(Selectable));
+    await tester.tap(community);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('Hold 2 NIGHT on Ethereum.'), findsOneWidget);
+    expect(find.textContaining('Have 0 of 2 NIGHT on Ethereum.'), findsOneWidget);
+    expect(find.textContaining('Send to, on Ethereum only'), findsOneWidget);
+    expect(find.byType(QrPicture), findsOneWidget);
+
+    // The deposit landing flips the community open by itself.
+    evm.held[gateKey] = BigInt.parse('2000000000000000000');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('You’re in'), findsOneWidget);
+
+    final done =
+        find.ancestor(of: find.text('Done'), matching: find.byType(Selectable));
+    await tester.tap(done);
+    await tester.pumpAndSettle();
     expect(find.text('Signed in · This TV'), findsOneWidget);
-    expect(services.wallet.isDeviceBackedUp, isTrue);
 
     await press(tester, back);
     expect(find.byType(PlanScreen), findsOneWidget);

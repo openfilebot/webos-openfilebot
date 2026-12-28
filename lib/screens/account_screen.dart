@@ -13,6 +13,7 @@ import '../ui/selectable.dart';
 import '../ui/signs.dart';
 import '../wallet/wallet_connect.dart';
 import '../wallet/wallet_session.dart';
+import 'add_tokens_screen.dart';
 import 'pin_screen.dart';
 
 /// Sign in with a phone or with this TV's own wallet, or see who is signed in.
@@ -29,6 +30,7 @@ class AccountScreen extends StatefulWidget {
 class _AccountScreenState extends State<AccountScreen> {
   List<String>? _showingWords;
   bool _leaveAfterWords = false;
+  bool _createdWallet = false;
 
   Future<void> _useDevice() async {
     final services = ServicesScope.of(context);
@@ -36,6 +38,7 @@ class _AccountScreenState extends State<AccountScreen> {
     final result = await services.wallet.useDevice();
     if (!mounted) return;
     if (result.created) {
+      _createdWallet = true;
       final words = await services.wallet.deviceRecoveryWords();
       if (!mounted) return;
       setState(() {
@@ -66,13 +69,21 @@ class _AccountScreenState extends State<AccountScreen> {
     final services = ServicesScope.of(context);
     final navigator = Navigator.of(context);
     final leave = _leaveAfterWords;
+    final created = _createdWallet;
+    _createdWallet = false;
     await services.wallet.markDeviceBackedUp();
     if (!mounted) return;
     setState(() {
       _showingWords = null;
       _leaveAfterWords = false;
     });
-    if (leave) unawaited(navigator.maybePop());
+    if (created) {
+      // A new wallet has nothing yet: straight on to what it takes to open something.
+      unawaited(navigator.push(
+          FadeRoute<void>(builder: (_) => const AddTokensScreen())));
+    } else if (leave) {
+      unawaited(navigator.maybePop());
+    }
   }
 
   @override
@@ -143,7 +154,18 @@ class _SignedIn extends StatelessWidget {
               style: Lettering.body),
         ),
         const SizedBox(height: 4 * Space.unit),
-        TvButton(label: 'Sign out', onPressed: () => unawaited(wallet.signOut())),
+        Wrap(
+          spacing: 2 * Space.unit,
+          runSpacing: 2 * Space.unit,
+          children: [
+            TvButton(
+              label: 'Add tokens',
+              onPressed: () => unawaited(Navigator.of(context).push(
+                  FadeRoute<void>(builder: (_) => const AddTokensScreen()))),
+            ),
+            TvButton(label: 'Sign out', onPressed: () => unawaited(wallet.signOut())),
+          ],
+        ),
         const Spacer(),
       ],
     );
@@ -244,6 +266,12 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                           TvButton(
                             label: 'Check balances',
                             onPressed: () => unawaited(services.refresh(fresh: true)),
+                          ),
+                          TvButton(
+                            label: 'Add tokens',
+                            onPressed: () => unawaited(Navigator.of(context).push(
+                                FadeRoute<void>(
+                                    builder: (_) => const AddTokensScreen()))),
                           ),
                           TvButton(label: 'Recovery words', onPressed: widget.onShowWords),
                           TvButton(

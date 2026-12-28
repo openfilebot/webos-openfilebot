@@ -99,6 +99,15 @@ final class FakeEvm implements Evm {
   Future<Map<String, String>> names(Iterable<MembershipGate> gates) async =>
       {for (final gate in gates) gate.key: 'Night Owls'};
 
+  int decimals = 18;
+  String symbol = 'NIGHT';
+
+  @override
+  Future<TokenReading?> reading(String address, MembershipGate gate) async {
+    if (!held.containsKey(gate.key)) return null;
+    return (held: held[gate.key], decimals: decimals, symbol: symbol);
+  }
+
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -293,13 +302,15 @@ Services fakeServices({
 }) {
   final documents = store ?? MemoryStore();
   final settings = Settings(documents);
+  final chains = evm ?? FakeEvm();
   return Services(
     settings: settings,
     places: SavedPlaces(documents, settings),
     wallet: wallet ?? FakeWallet(),
     library: Library(FakeArkiv(rows)),
-    membership: Membership(evm ?? FakeEvm()),
+    membership: Membership(chains),
     keys: keys ?? FakeKeys(),
     content: content ?? FakeContent(),
+    evm: chains,
   );
 }

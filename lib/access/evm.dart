@@ -9,6 +9,10 @@ import '../core/keccak.dart';
 import '../domain/chain.dart';
 import '../domain/gate.dart';
 
+/// What a token says about itself at one address. Any field may be null: the contract did not
+/// answer that question.
+typedef TokenReading = ({BigInt? held, int? decimals, String? symbol});
+
 /// Read-only contract calls. Nothing here can sign or send.
 interface class Evm {
   Evm(this.http);
@@ -26,6 +30,8 @@ interface class Evm {
   static const _batch = 50;
   static final _balanceOf = functionSelector('balanceOf(address)');
   static final _name = functionSelector('name()');
+  static final _decimals = functionSelector('decimals()');
+  static final _symbol = functionSelector('symbol()');
 
   /// The wallet's balance for each gate, by [MembershipGate.key].
   ///
@@ -39,6 +45,34 @@ interface class Evm {
   /// What each community calls itself, by [MembershipGate.key]. Unreadable names are left out.
   Future<Map<String, String>> names(Iterable<MembershipGate> gates) =>
       _askEach(gates, _name, decodeText);
+
+  /// [address]'s balance of [gate]'s token, plus the token's decimals and symbol: three questions
+  /// in one request. Null when the network could not be reached; a question the contract cannot
+  /// answer is null in its place.
+  Future<TokenReading?> reading(String address, MembershipGate gate) async {
+    final rpc = _rpc[gate.chain];
+    if (rpc == null || !isEvmAddress(address)) return null;
+    try {
+      final replies = await call(Uri.parse(rpc), [
+        (to: gate.contract, data: '$_balanceOf${word(address)}'),
+        (to: gate.contract, data: _decimals),
+        (to: gate.contract, data: _symbol),
+      ]);
+      return (
+        held: decodeUint(replies[0]),
+        decimals: _small(replies[1]),
+        symbol: decodeText(replies[2]),
+      );
+    } on HavenException {
+      return null;
+    }
+  }
+
+  /// An ABI `uint8`-ish answer: small enough to be decimals, anything bigger is not.
+  static int? _small(String? hex) {
+    final value = decodeUint(hex);
+    return value != null && value <= BigInt.from(77) ? value.toInt() : null;
+  }
 
   /// Puts one question to every distinct contract. Anything unanswered is absent from the result.
   Future<Map<String, T>> _askEach<T extends Object>(

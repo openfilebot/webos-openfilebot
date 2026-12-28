@@ -32,6 +32,7 @@ final class Services {
     required this.membership,
     required this.keys,
     required this.content,
+    required this.evm,
   }) {
     wallet.addListener(_walletChanged);
   }
@@ -43,6 +44,7 @@ final class Services {
   final Membership membership;
   final KeyService keys;
   final ContentService content;
+  final Evm evm;
   final pictures = SeenPictures();
 
   String? _checkedFor;
@@ -70,6 +72,7 @@ final class Services {
       membership: Membership(evm),
       keys: keys,
       content: ContentService(StorageHosts(evm)),
+      evm: evm,
     );
     await settings.load();
     await services.places.load();

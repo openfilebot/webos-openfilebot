@@ -7,6 +7,7 @@ import '../domain/arrange.dart';
 import '../domain/gate.dart';
 import '../domain/media_item.dart';
 import '../domain/media_kind.dart';
+import 'deposit.dart';
 
 /// Everything the index lists, sorted into rooms. Loaded when the app opens and when someone asks,
 /// never on a timer: how often a TV asks would say when somebody is watching.
@@ -42,6 +43,10 @@ final class Library extends ChangeNotifier {
         for (final item in _items)
           ?(item.record?.gate ?? item.gate)?.key: ?(item.record?.gate ?? item.gate),
       }.values.toList();
+
+  /// Every community a sealed item answers to, with how many items holding its token opens.
+  /// Biggest first; a community is its token and network, however many periods it has run.
+  List<Community> get communities => communitiesOf(_items);
 
   Future<void> load({bool fresh = false}) async {
     if (_loading) return;

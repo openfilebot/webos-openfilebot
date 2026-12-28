@@ -52,5 +52,27 @@ String shortAddress(String address) => address.length < 12
     ? address
     : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
 
+/// Base units as a person writes them: no trailing zeros, at most six places. A positive amount
+/// too small to show reads "less than 0.000001" rather than a wrong "0".
+String tokenAmount(BigInt units, int decimals) {
+  final places = decimals.clamp(0, 36);
+  final negative = units.isNegative;
+  var digits = (negative ? -units : units).toRadixString(10);
+  if (places > 0) {
+    digits = digits.padLeft(places + 1, '0');
+    var fraction = digits.substring(digits.length - places);
+    if (fraction.length > 6) fraction = fraction.substring(0, 6);
+    fraction = fraction.replaceAll(RegExp('0+\$'), '');
+    digits = '${digits.substring(0, digits.length - places)}'
+        '${fraction.isEmpty ? '' : '.$fraction'}';
+  }
+  final out = negative ? '-$digits' : digits;
+  if (units > BigInt.zero && !out.contains('.')) {
+    final whole = BigInt.tryParse(out);
+    if (whole == BigInt.zero) return 'less than 0.000001';
+  }
+  return out;
+}
+
 /// "1 document", "24 documents".
 String counted(int count, String one, String many) => '$count ${count == 1 ? one : many}';
