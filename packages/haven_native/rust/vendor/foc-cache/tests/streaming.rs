@@ -65,6 +65,70 @@ fn spawn_sp(body: Arc<Vec<u8>>, hits: Arc<AtomicUsize>) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
+/// Slow SP double: holds each request for `delay` and tracks peak overlap,
+/// so a test can prove read-ahead is fetched in parallel, not one by one.
+fn spawn_sp_slow(
+    body: Arc<Vec<u8>>,
+    delay: std::time::Duration,
+    in_flight: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { break };
+            let body = body.clone();
+            let in_flight = in_flight.clone();
+            let peak = peak.clone();
+            std::thread::spawn(move || {
+                let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let mut range: Option<(usize, usize)> = None;
+                for line in req.lines() {
+                    if line.to_ascii_lowercase().starts_with("range:") {
+                        let v = line.split(':').nth(1).unwrap_or("").trim();
+                        if let Some(r) = v.strip_prefix("bytes=") {
+                            let mut it = r.split('-');
+                            range = Some((
+                                it.next().unwrap_or("0").parse().unwrap_or(0),
+                                it.next().unwrap_or("0").parse().unwrap_or(0),
+                            ));
+                        }
+                    }
+                }
+                std::thread::sleep(delay);
+                let payload = match range {
+                    Some((a, b)) => body[a..=b.min(body.len() - 1)].to_vec(),
+                    None => (*body).clone(),
+                };
+                let headers = match range {
+                    Some((a, _)) => format!(
+                        "Content-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}",
+                        payload.len(),
+                        a,
+                        a + payload.len() - 1,
+                        body.len()
+                    ),
+                    None => format!(
+                        "Content-Type: application/octet-stream\r\nContent-Length: {}",
+                        payload.len()
+                    ),
+                };
+                let status = if range.is_some() { 206 } else { 200 };
+                let reason = if status == 206 { "Partial Content" } else { "OK" };
+                let _ = s.write_all(format!("HTTP/1.1 {status} {reason}\r\n{headers}\r\nConnection: close\r\n\r\n").as_bytes());
+                let _ = s.write_all(&payload);
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
 fn tv_config(dir: std::path::PathBuf, ram_blocks: usize, spill_bytes: u64) -> Config {
     let mut cfg = Config::smart_tv(dir);
     cfg.logical_block_shift = 0; // 127-byte blocks for tests
@@ -116,6 +180,41 @@ async fn streams_multiplexed_bounded_and_spills_to_small_disk_cache() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let after = hits_a.load(Ordering::SeqCst) + hits_b.load(Ordering::SeqCst);
     assert_eq!(after, before, "spill hit must not re-ask an SP");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn prefetch_fetches_many_blocks_ahead_concurrently() {
+    let piece = data(127 * 40);
+    let cid = compute_piece_cid_v2(&piece);
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let delay = std::time::Duration::from_millis(60);
+    let sp_a = spawn_sp_slow(Arc::new(piece.clone()), delay, in_flight.clone(), peak.clone());
+    let sp_b = spawn_sp_slow(Arc::new(piece.clone()), delay, in_flight.clone(), peak.clone());
+    let dir = std::env::temp_dir().join(format!("foc-stream-prefetch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = Arc::new(FocCache::new(tv_config(dir.clone(), 64, 0)).unwrap());
+    let stream = StreamingPiece::new(cache, PieceRef::new(cid, piece.len() as u64, vec![sp_a, sp_b]));
+
+    // One demand read must set off a parallel read-ahead wave, so the
+    // sequential reads that follow are served from the window, not the SPs.
+    let got = stream.read_stream(0, 127).await.unwrap();
+    assert_eq!(got, piece[..127]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while stream.window_bytes() < 127 * 8 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        stream.window_bytes() >= 127 * 8,
+        "read-ahead must fill well past the demand block, got {} bytes",
+        stream.window_bytes()
+    );
+    assert!(
+        peak.load(Ordering::SeqCst) >= 4,
+        "read-ahead must overlap SP requests, peak in-flight was {}",
+        peak.load(Ordering::SeqCst)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -24,7 +24,7 @@ use crate::FocCache;
 use foc_core::piece_cid::{
     compute_aligned_subtree_root, hash_pair, parse_piece_cid_v2_or_null, zero_tree_hash,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 
@@ -170,6 +170,14 @@ struct Window {
     bytes: usize,
 }
 
+/// Blocks fetched ahead of each demand read, in parallel across SPs.
+/// Callers (e.g. the Dart media pump) read strictly sequentially and the
+/// FFI read blocks their thread, so this wave is what overlaps SP latency:
+/// at the default ~1 MiB block size, 16 blocks keep ~16 Range requests in
+/// flight instead of 1-3, at a bounded ~16 MiB of extra window pressure
+/// (evicted blocks spill to disk rather than being dropped).
+const PREFETCH_BLOCKS: u64 = 16;
+
 struct Inner {
     cache: Arc<FocCache>,
     piece_ref: PieceRef,
@@ -178,6 +186,7 @@ struct Inner {
     window_cap: usize,
     window: Mutex<Window>,
     block_locks: Mutex<HashMap<u64, Arc<AsyncMutex<()>>>>,
+    prefetching: Mutex<HashSet<u64>>,
     urls: OnceCell<Vec<String>>,
     total: Mutex<Option<u64>>,
     subtree_hashes: Mutex<HashMap<u64, [u8; 32]>>,
@@ -226,6 +235,7 @@ impl StreamingPiece {
                 window_cap: (config.ram_arena_max_bytes as u64).max(block_size) as usize,
                 window: Mutex::new(Window { blocks: HashMap::new(), order: VecDeque::new(), bytes: 0 }),
                 block_locks: Mutex::new(HashMap::new()),
+                prefetching: Mutex::new(HashSet::new()),
                 urls: OnceCell::new(),
                 total: Mutex::new(total),
                 subtree_hashes: Mutex::new(HashMap::new()),
@@ -503,13 +513,29 @@ impl StreamingPiece {
         let total = *self.inner.total.lock().unwrap();
         let Some(total) = total else { return };
         let n = self.block_count(total);
+        // Read-ahead that cannot stay resident only evicts demand blocks
+        // (they spill to disk, but a block evicted before its read copies
+        // it out fails that read), so never fetch past the window's room.
+        let capacity = (self.inner.window_cap as u64 / self.inner.block_size).max(1);
         for idx in from..(from + count).min(n) {
-            if self.window_get(idx).is_some() {
+            let resident = self.inner.window.lock().unwrap().blocks.len() as u64;
+            let in_flight = self.inner.prefetching.lock().unwrap().len() as u64;
+            if resident + in_flight >= capacity {
+                break;
+            }
+            if self.inner.window.lock().unwrap().blocks.contains_key(&idx) {
+                continue;
+            }
+            // Every demand read re-offers the whole wave; without this set,
+            // reads arriving while a wave is still fetching would queue a
+            // duplicate task per block behind its block lock.
+            if !self.inner.prefetching.lock().unwrap().insert(idx) {
                 continue;
             }
             let me = self.clone();
             tokio::spawn(async move {
                 let _ = me.ensure_block(idx).await;
+                me.inner.prefetching.lock().unwrap().remove(&idx);
             });
         }
     }
@@ -559,9 +585,19 @@ impl StreamingPiece {
         }
         let mut out = vec![0u8; len];
         for idx in first..=last {
-            let block = self
-                .window_get(idx)
-                .ok_or_else(|| FetchError::Http(format!("streaming block {idx} evicted before use")))?;
+            // A concurrent prefetch wave can evict (or, on a Merkle-root
+            // mismatch, clear) a block between its demand fetch and this
+            // copy-out. Re-check poison, refetch once, and only then fail.
+            let block = match self.window_get(idx) {
+                Some(b) => b,
+                None => {
+                    self.check_poisoned()?;
+                    self.ensure_block(idx).await?;
+                    self.window_get(idx).ok_or_else(|| {
+                        FetchError::Http(format!("streaming block {idx} evicted before use"))
+                    })?
+                }
+            };
             let block_start = idx * self.inner.block_size;
             let from = offset.max(block_start);
             let to = (offset + len as u64).min(block_start + block.len() as u64);
@@ -570,7 +606,7 @@ impl StreamingPiece {
                     .copy_from_slice(&block[(from - block_start) as usize..(to - block_start) as usize]);
             }
         }
-        self.spawn_prefetch(last + 1, 2);
+        self.spawn_prefetch(last + 1, PREFETCH_BLOCKS);
         Ok(out)
     }
 }

@@ -18,6 +18,7 @@ final class StreamBuffer implements ByteSource {
     this.pageSize = defaultPageSize,
     this.aheadPages = defaultAheadPages,
     this.behindPages = defaultBehindPages,
+    this.parallelPages = defaultParallelPages,
   });
 
   final ByteSource _inner;
@@ -25,8 +26,14 @@ final class StreamBuffer implements ByteSource {
   final int aheadPages;
   final int behindPages;
 
+  /// Pages the background pump keeps in flight at once. Fetching the
+  /// read-ahead window one page at a time caps throughput at roughly
+  /// pageSize / per-page latency, however wide the window is.
+  final int parallelPages;
+
   static const defaultPageSize = 1024 * 1024;
   static const defaultAheadPages = 48;
+  static const defaultParallelPages = 4;
   static const defaultBehindPages = 4;
   static const _pinnedExtraPages = 2;
 
@@ -153,8 +160,12 @@ final class StreamBuffer implements ByteSource {
       _ready.remove(page);
       _ready[page] = bytes;
       _trim();
+      _wakePump();
     }, onError: (Object _) {
       if (identical(_loading[page], future)) _loading.remove(page);
+      // A failed foreground load must also wake the pump: it may be
+      // sleeping on a window it believes is still loading.
+      if (!_closed) _wakePump();
     });
     return future;
   }
@@ -193,9 +204,13 @@ final class StreamBuffer implements ByteSource {
     }
   }
 
-  void _nudge() {
+  void _wakePump() {
     final wake = _wake;
     if (wake != null && !wake.isCompleted) wake.complete();
+  }
+
+  void _nudge() {
+    _wakePump();
     if (!_pumping && !_closed) {
       _pumping = true;
       unawaited(_pumpLoop());
@@ -209,35 +224,46 @@ final class StreamBuffer implements ByteSource {
       if (total <= 0) return;
       final totalPages = (total + pageSize - 1) ~/ pageSize;
 
+      Future<bool> load(int page) async {
+        try {
+          await _loadPage(page);
+          return true;
+        } on Object {
+          return false;
+        }
+      }
+
       while (!_closed) {
         final cursorPage = (_cursor.clamp(0, total - 1)) ~/ pageSize;
         final limitPage = min(totalPages, cursorPage + aheadPages);
-        int? nextPage;
-        for (var page = cursorPage; page < limitPage; page++) {
+        // Fetch the next slice of the window in parallel: one page at a
+        // time would cap throughput at pageSize / per-page latency.
+        final batch = <int>[];
+        for (var page = cursorPage; page < limitPage && batch.length < max(1, parallelPages); page++) {
           if (!_ready.containsKey(page) && !_loading.containsKey(page)) {
-            nextPage = page;
-            break;
+            batch.add(page);
           }
         }
 
-        if (nextPage == null) {
-          // Window is full; sleep until the playhead advances or seeks.
+        if (batch.isEmpty) {
+          // Window is full or already loading; sleep until the playhead
+          // advances, a seek lands, or an in-flight page settles.
           final wake = _wake = Completer<void>();
           await wake.future;
           _wake = null;
           continue;
         }
 
-        try {
-          await _loadPage(nextPage);
-          failures = 0;
-        } on Object {
-          if (_closed) return;
+        final results = await Future.wait([for (final page in batch) load(page)]);
+        if (_closed) return;
+        if (results.contains(false)) {
           failures++;
           final waitMs = min(5000, 600 * (1 << min(failures - 1, 3)));
           final wake = _wake = Completer<void>();
           await Future.any([wake.future, Future<void>.delayed(Duration(milliseconds: waitMs))]);
           _wake = null;
+        } else {
+          failures = 0;
         }
       }
     } on Object {

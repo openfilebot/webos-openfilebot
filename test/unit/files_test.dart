@@ -218,6 +218,26 @@ void main() {
       }
       expect(buffer.status!.bufferedEnd, raw.length);
     });
+
+    test('fetches read-ahead pages concurrently, not one at a time', () async {
+      const pageSize = 16 * 1024;
+      final raw = Uint8List.fromList(List.generate(pageSize * 12, (i) => (i * 7) % 251));
+      final source = _DelayedSource(raw, const Duration(milliseconds: 20));
+      final buffer = StreamBuffer(
+        source,
+        pageSize: pageSize,
+        aheadPages: 8,
+        behindPages: 1,
+      )..start();
+      addTearDown(buffer.close);
+
+      // One small foreground read, then the pump alone must fill the window.
+      expect(await buffer.read(0, 1024), raw.sublist(0, 1024));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(buffer.status!.bufferedEnd, 8 * pageSize);
+      expect(source.peakInFlight, greaterThanOrEqualTo(3),
+          reason: 'read-ahead pages must overlap, peak was ${source.peakInFlight}');
+    });
   });
 
   test('a file locator names no host: providers are discovered natively', () {
@@ -235,6 +255,35 @@ void main() {
   });
 }
 
+
+/// A source whose reads take real time, recording how many overlapped.
+final class _DelayedSource implements ByteSource {
+  _DelayedSource(this._data, this._delay);
+
+  final Uint8List _data;
+  final Duration _delay;
+  int _inFlight = 0;
+  int peakInFlight = 0;
+
+  @override
+  Future<int> length() async => _data.length;
+
+  @override
+  Future<Uint8List> read(int offset, int count) async {
+    checkRange(offset, count, _data.length);
+    _inFlight++;
+    if (_inFlight > peakInFlight) peakInFlight = _inFlight;
+    try {
+      await Future<void>.delayed(_delay);
+      return Uint8List.sublistView(_data, offset, offset + count);
+    } finally {
+      _inFlight--;
+    }
+  }
+
+  @override
+  void close() {}
+}
 
 final class _FakePieceStream implements PieceStream {
   _FakePieceStream(this._data, {this.fail = false, this.short = false});
