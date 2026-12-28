@@ -36,7 +36,11 @@ interface class ArkivClient {
     _cache.removeWhere((_, entry) => now.difference(entry.$1) > _cacheFor);
     final cached = _cache[body];
     if (cached != null && !fresh) return Future.value(cached.$2);
-    return _active[body] ??= _run(body).whenComplete(() => _active.remove(body));
+    // The cleanup must not return the future itself: whenComplete waits on whatever the callback
+    // returns, and _active.remove would hand back this very future — a deadlock.
+    return _active[body] ??= _run(body).whenComplete(() {
+      _active.remove(body);
+    });
   }
 
   static Map<String, Object?> requestBody(String query, {required int limit, int offset = 0}) => {
