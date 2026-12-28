@@ -32,8 +32,10 @@ final class NativePieceStream implements PieceStream {
 
 /// A file's bytes streamed from Filecoin storage providers by the native
 /// foc engine. Only the blocks covering each read are fetched (multiplexed
-/// across SPs into a bounded RAM window with a small sealed-block disk
-/// spill); the whole file is never downloaded, and no CDN is involved.
+/// across SPs into a bounded RAM window with a sealed-block disk spill
+/// sized from the TV's free storage); read-ahead may bank a long lead in
+/// that spill, but the whole file is never downloaded as a stored copy,
+/// and no CDN is involved.
 final class FocByteSource implements ByteSource {
   FocByteSource(this._stream);
 

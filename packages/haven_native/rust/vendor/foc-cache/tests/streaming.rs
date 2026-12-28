@@ -247,5 +247,7 @@ async fn corrupt_sp_fails_closed_on_root_verification() {
 fn smart_tv_never_uses_cdn() {
     let cfg = Config::smart_tv(std::path::PathBuf::from("/tmp/tv"));
     assert_eq!(cfg.cdn_policy, CdnPolicy::Disabled);
-    assert_eq!(cfg.stream_disk_cache_bytes, 64 * 1024 * 1024);
+    // The sealed spill is sized from free storage for current TVs,
+    // never above the 4 GiB cap (its exact size depends on the machine).
+    assert!(cfg.stream_disk_cache_bytes <= 4 * 1024 * 1024 * 1024);
 }

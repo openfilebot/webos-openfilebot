@@ -36,7 +36,7 @@ pub enum StreamOrigin {
     IpfsRoot { root_cid: String, raw: bool },
 }
 
-/// Small bounded disk spill for sealed streaming blocks evicted from RAM.
+/// Bounded disk spill for sealed streaming blocks evicted from RAM.
 /// Read-ahead blocks land here instead of being dropped, so a slow SP is not
 /// re-asked for bytes the TV already fetched. LRU-evicted at `cap` bytes,
 /// keyed per piece; never holds decrypted (FEE plaintext) bytes — callers
@@ -173,10 +173,10 @@ struct Window {
 /// Blocks fetched ahead of each demand read, in parallel across SPs.
 /// Callers (e.g. the Dart media pump) read strictly sequentially and the
 /// FFI read blocks their thread, so this wave is what overlaps SP latency:
-/// at the default ~1 MiB block size, 16 blocks keep ~16 Range requests in
-/// flight instead of 1-3, at a bounded ~16 MiB of extra window pressure
+/// at the default ~1 MiB block size, 32 blocks keep ~32 Range requests in
+/// flight instead of 1-3, at a bounded ~32 MiB of extra window pressure
 /// (evicted blocks spill to disk rather than being dropped).
-const PREFETCH_BLOCKS: u64 = 16;
+const PREFETCH_BLOCKS: u64 = 32;
 
 struct Inner {
     cache: Arc<FocCache>,
@@ -352,7 +352,7 @@ impl StreamingPiece {
                 }
             }
         }
-        // RAM overflow spills sealed piece blocks to the small disk cache
+        // RAM overflow spills sealed piece blocks to the disk cache
         // instead of dropping read-ahead the TV already paid to fetch.
         if self.inner.origin == StreamOrigin::Piece {
             if let Some(spill) = &self.inner.spill {

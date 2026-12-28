@@ -211,6 +211,21 @@ pub extern "C" fn foc_cache_free(handle: u64) -> c_int {
     }
 }
 
+/// The cache's sealed stream-spill budget in bytes (0 for an unknown
+/// handle). Hosts size their read-ahead horizon against this, so pages
+/// fetched past the RAM window land in a spill that can actually hold
+/// them instead of being evicted before the playhead arrives.
+#[no_mangle]
+pub extern "C" fn foc_cache_stream_spill_bytes(handle: u64) -> u64 {
+    match guard(|| with_cache(handle, |h| Ok(h.cache.config().stream_disk_cache_bytes))) {
+        Ok(n) => n,
+        Err(e) => {
+            set_error(&e);
+            0
+        }
+    }
+}
+
 /// FFI ABI version.
 #[no_mangle]
 pub extern "C" fn foc_abi_version() -> c_int {
@@ -619,6 +634,20 @@ mod tests {
         let rc = foc_cache_get(99999, cid.as_ptr(), &mut ptr, &mut len);
         assert_eq!(rc, -1);
         assert!(!foc_last_error().is_null());
+    }
+
+    #[test]
+    fn cache_reports_its_spill_budget() {
+        let dir = std::env::temp_dir().join(format!("foc-ffi-spill-{}", std::process::id()));
+        let cdir = CString::new(dir.to_str().unwrap()).unwrap();
+        let h = foc_cache_new(cdir.as_ptr(), 1);
+        assert!(h > 0);
+        // The desktop default is 32 MiB; a smart-TV cache reports whatever
+        // its free-space sizing chose, but never above the 4 GiB cap.
+        let spill = foc_cache_stream_spill_bytes(h);
+        assert!(spill <= 4 * 1024 * 1024 * 1024, "spill={spill}");
+        assert_eq!(foc_cache_free(h), 0);
+        assert_eq!(foc_cache_stream_spill_bytes(99999), 0);
     }
 
     #[test]

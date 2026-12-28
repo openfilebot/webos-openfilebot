@@ -21,6 +21,8 @@ import 'haven_native.dart' show NativeFailure;
 
 typedef _CacheNewC = Uint64 Function(Pointer<Utf8>, Int32);
 typedef _CacheNewDart = int Function(Pointer<Utf8>, int);
+typedef _CacheSpillC = Uint64 Function(Uint64);
+typedef _CacheSpillDart = int Function(int);
 typedef _HandleC = Int32 Function(Uint64);
 typedef _HandleDart = int Function(int);
 typedef _StreamOpenPieceC =
@@ -51,6 +53,9 @@ final class FocNative {
         'foc_cache_new',
       ),
       _cacheFree = lib.lookupFunction<_HandleC, _HandleDart>('foc_cache_free'),
+      _cacheSpillBytes = lib.lookupFunction<_CacheSpillC, _CacheSpillDart>(
+        'foc_cache_stream_spill_bytes',
+      ),
       _streamOpenPiece = lib
           .lookupFunction<_StreamOpenPieceC, _StreamOpenPieceDart>(
             'foc_stream_open_piece',
@@ -96,6 +101,7 @@ final class FocNative {
   final int Function() _abiVersion;
   final _CacheNewDart _cacheNew;
   final _HandleDart _cacheFree;
+  final _CacheSpillDart _cacheSpillBytes;
   final _StreamOpenPieceDart _streamOpenPiece;
   final _StreamLengthDart _streamLength;
   final _StreamReadDart _streamRead;
@@ -113,8 +119,9 @@ final class FocNative {
   }
 
   /// Creates a cache rooted at [cacheDir], always with the smart-TV profile:
-  /// no FilBeam CDN, multi-SP streaming, a bounded RAM window and a small
-  /// sealed-block disk spill instead of whole files on flash.
+  /// no FilBeam CDN, multi-SP streaming, a bounded RAM window and a
+  /// sealed-block disk spill sized from free storage instead of whole
+  /// files on flash.
   FocCache createCache(String cacheDir) {
     final dir = cacheDir.toNativeUtf8();
     try {
@@ -145,10 +152,15 @@ final class FocCache {
   final int _handle;
   bool _closed = false;
 
+  /// This cache's sealed stream-spill budget in bytes. The content worker
+  /// sizes its read-ahead horizon against it, so pages fetched past the
+  /// RAM window land in a spill that can hold them.
+  int get streamSpillBytes => _closed ? 0 : _native._cacheSpillBytes(_handle);
+
   /// Opens a streaming reader for [pieceCid]: Rust discovers and probes the
   /// storage providers on-chain (no caller-supplied hosts), then ranged
   /// reads are multiplexed across them in a bounded RAM window (with a
-  /// small sealed-block disk spill) — never a whole-piece download and
+  /// sealed-block disk spill) — never a whole-piece download and
   /// never a CDN. [calibration] selects the Filecoin testnet.
   FocStream openPieceStream(
     String pieceCid, {

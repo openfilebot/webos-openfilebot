@@ -238,12 +238,19 @@ impl Config {
     }
 
     pub fn smart_tv(cache_dir: PathBuf) -> Self {
+        // Current TVs have storage to spare: the sealed spill gets a quarter
+        // of the free space (capped), so a slow connection can bank a long
+        // playback lead on flash. Without a free-space reading, assume a
+        // capable TV rather than a constrained one.
+        let stream_disk_cache_bytes = free_bytes_at(&cache_dir)
+            .map(stream_spill_bytes_for_free)
+            .unwrap_or(2 * 1024 * 1024 * 1024);
         Self {
             cache_dir: Some(cache_dir),
             storage_policy: StoragePolicy::Hybrid { max_disk_piece_bytes: 16 * 1024 * 1024 },
-            disk_quota_bytes: 128 * 1024 * 1024,
-            ram_arena_max_bytes: 64 * 1024 * 1024,
-            stream_disk_cache_bytes: 64 * 1024 * 1024,
+            disk_quota_bytes: 256 * 1024 * 1024,
+            ram_arena_max_bytes: 128 * 1024 * 1024,
+            stream_disk_cache_bytes,
             verification_mode: PieceVerificationMode::WhenPieceCidV2,
             // TVs never use the metered FilBeam CDN: direct SPs only.
             cdn_policy: CdnPolicy::Disabled,
@@ -301,6 +308,37 @@ impl Config {
     }
 }
 
+/// How much sealed stream spill a TV with `free_bytes` of free storage
+/// gets: a quarter of what is free, capped at 4 GiB. The spill is temporary
+/// and LRU-evicted, so this never fills the disk — but it must stay well
+/// clear of full, because the TV needs room of its own.
+fn stream_spill_bytes_for_free(free_bytes: u64) -> u64 {
+    const MAX_SPILL: u64 = 4 * 1024 * 1024 * 1024;
+    (free_bytes / 4).min(MAX_SPILL)
+}
+
+/// Free bytes on the filesystem holding `path`, walking up to the nearest
+/// existing ancestor because the cache directory may not exist yet.
+#[cfg(unix)]
+fn free_bytes_at(path: &std::path::Path) -> Option<u64> {
+    let mut dir = if path.exists() { Some(path) } else { path.ancestors().find(|a| a.exists()) };
+    while let Some(d) = dir {
+        if let Ok(c) = std::ffi::CString::new(d.as_os_str().as_encoded_bytes()) {
+            let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } == 0 {
+                return Some(stat.f_bavail.saturating_mul(stat.f_frsize));
+            }
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+#[cfg(not(unix))]
+fn free_bytes_at(_path: &std::path::Path) -> Option<u64> {
+    None
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpaceInfo {
     pub total_pieces: u64,
@@ -333,6 +371,24 @@ mod tests {
         let mut bad = Config::default();
         bad.logical_block_shift = 20;
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn smart_tv_spill_scales_with_free_space() {
+        let mib = 1024 * 1024;
+        let gib = 1024 * mib;
+        assert_eq!(stream_spill_bytes_for_free(0), 0);
+        assert_eq!(stream_spill_bytes_for_free(gib), 256 * mib);
+        assert_eq!(stream_spill_bytes_for_free(8 * gib), 2 * gib);
+        assert_eq!(stream_spill_bytes_for_free(128 * gib), 4 * gib);
+    }
+
+    #[test]
+    fn smart_tv_profile_is_sized_for_current_tvs() {
+        let cfg = Config::smart_tv(PathBuf::from("/tmp/x"));
+        assert_eq!(cfg.ram_arena_max_bytes, 128 * 1024 * 1024);
+        assert_eq!(cfg.disk_quota_bytes, 256 * 1024 * 1024);
+        cfg.validate().unwrap();
     }
 
     #[test]

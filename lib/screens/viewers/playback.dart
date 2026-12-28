@@ -29,10 +29,10 @@ final class Playback extends ChangeNotifier {
   static const _settle = Duration(milliseconds: 350);
 
   static const _initialWarmBytes = 1024 * 1024;
-  static const _minCushionBytes = 512 * 1024;
-  static const _maxCushionBytes = 16 * 1024 * 1024;
-  static const _targetCushionSeconds = 6;
-  static const _maxRebufferHold = Duration(seconds: 8);
+  static const _minCushionBytes = 2 * 1024 * 1024;
+  static const _maxCushionBytes = 256 * 1024 * 1024;
+  static const _targetCushionSeconds = 45;
+  static const _maxRebufferHold = Duration(seconds: 30);
   static const _maxAutoRecovers = 3;
 
   late final AppLifecycleListener _lifecycle;

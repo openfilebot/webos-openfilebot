@@ -12,6 +12,12 @@ typedef BufferStatus = ({int length, int cursor, int bufferedEnd, int bufferedAh
 /// Pages are fetched and decrypted continuously in the background up to [aheadPages] ahead of the
 /// playback cursor—including while the viewer is paused—while older pages behind the playhead are
 /// evicted so a 20 GB film uses a fixed amount of memory.
+///
+/// When [prefetchPages] is set, the pump keeps fetching past that retained window, up to
+/// [prefetchPages] pages ahead of the cursor, without holding the extra pages in memory. That is
+/// only useful when the source underneath re-serves fetched pages cheaply — the native foc
+/// engine keeps them as sealed blocks in its bounded disk spill — and it is what lets a paused
+/// or struggling player build a lead far larger than RAM on a slow connection.
 final class StreamBuffer implements ByteSource {
   StreamBuffer(
     this._inner, {
@@ -19,6 +25,7 @@ final class StreamBuffer implements ByteSource {
     this.aheadPages = defaultAheadPages,
     this.behindPages = defaultBehindPages,
     this.parallelPages = defaultParallelPages,
+    this.prefetchPages = 0,
   });
 
   final ByteSource _inner;
@@ -31,17 +38,36 @@ final class StreamBuffer implements ByteSource {
   /// pageSize / per-page latency, however wide the window is.
   final int parallelPages;
 
+  /// How far past the retained window the pump fetches (and drops) pages, in
+  /// pages ahead of the cursor. 0 fetches nothing past the window.
+  final int prefetchPages;
+
   static const defaultPageSize = 1024 * 1024;
   static const defaultAheadPages = 48;
   static const defaultParallelPages = 4;
   static const defaultBehindPages = 4;
   static const _pinnedExtraPages = 2;
 
+  /// The profile the TV player runs with: ~96 MiB of plaintext held in RAM,
+  /// and a ~1.5 GiB fetched lead behind it in the native sealed spill, sized
+  /// to stay under the spill's own budget so the nearest prefetched pages
+  /// are not the ones it evicts first.
+  static const tvAheadPages = 96;
+  static const tvBehindPages = 8;
+  static const tvParallelPages = 8;
+  static const tvPrefetchPages = 1536;
+
   final _ready = <int, Uint8List>{};
+
+  /// Pages fetched by the pump past the retained window. Not held here; the
+  /// source underneath keeps them, and they count as buffered because a read
+  /// for one comes back locally instead of from the network.
+  final _prefetched = <int>{};
   final _loading = <int, Future<Uint8List>>{};
   Completer<void>? _wake;
   int? _length;
   int _cursor = 0;
+  int _frontier = 0;
   int _readEpoch = 0;
   bool _pumping = false;
   bool _closed = false;
@@ -65,7 +91,7 @@ final class StreamBuffer implements ByteSource {
     }
     var page = cursor ~/ pageSize;
     var end = cursor;
-    while (_ready.containsKey(page)) {
+    while (_ready.containsKey(page) || _prefetched.contains(page)) {
       end = min(total, (page + 1) * pageSize);
       if (end >= total) break;
       page++;
@@ -85,6 +111,7 @@ final class StreamBuffer implements ByteSource {
     if (total == 0) return (length: 0, cursor: 0, bufferedEnd: 0, bufferedAhead: 0);
     final startAt = (offset ?? _cursor).clamp(0, total);
     _cursor = startAt;
+    _syncFrontier();
     final want = min(minBytes, total - startAt);
     if (want > 0) {
       final first = startAt ~/ pageSize;
@@ -111,6 +138,7 @@ final class StreamBuffer implements ByteSource {
     if (!isTailProbe) {
       epoch = ++_readEpoch;
       _cursor = offset;
+      _syncFrontier();
     }
 
     final first = offset ~/ pageSize;
@@ -129,6 +157,7 @@ final class StreamBuffer implements ByteSource {
     }
     if (!isTailProbe && _readEpoch == epoch) {
       _cursor = offset + count;
+      _syncFrontier();
       _nudge();
     }
     return out;
@@ -157,9 +186,18 @@ final class StreamBuffer implements ByteSource {
     future.then((bytes) {
       _loading.remove(page);
       if (_closed) return;
-      _ready.remove(page);
-      _ready[page] = bytes;
-      _trim();
+      if (_isRetained(page)) {
+        _prefetched.remove(page);
+        _ready.remove(page);
+        _ready[page] = bytes;
+        _trim();
+      } else {
+        // Fetched past the window: the bytes are dropped here, and the page
+        // is remembered as fetched. The source underneath keeps its own
+        // copy (the native engine's sealed spill), so a later read of this
+        // page is served locally rather than from the network.
+        _prefetched.add(page);
+      }
       _wakePump();
     }, onError: (Object _) {
       if (identical(_loading[page], future)) _loading.remove(page);
@@ -176,6 +214,29 @@ final class StreamBuffer implements ByteSource {
     final count = min(pageSize, total - start);
     if (count <= 0) return Uint8List(0);
     return _inner.read(start, count);
+  }
+
+  int get _cursorPage {
+    final total = _length;
+    if (total == null || total <= 0) return _cursor ~/ pageSize;
+    return (_cursor.clamp(0, total - 1)) ~/ pageSize;
+  }
+
+  /// Whether [page] sits inside the retained sliding window right now, using
+  /// the same bounds [_trim] enforces.
+  bool _isRetained(int page) {
+    final cursorPage = _cursorPage;
+    return page >= cursorPage - behindPages && page <= cursorPage + aheadPages;
+  }
+
+  /// Keeps the prefetch frontier at or ahead of the cursor after it moves,
+  /// and forgets fetched pages that have fallen behind the window: the
+  /// source underneath may have evicted those, and the playhead will not
+  /// go back for them through the fast path.
+  void _syncFrontier() {
+    final cursorPage = _cursorPage;
+    if (_frontier < cursorPage) _frontier = cursorPage;
+    _prefetched.removeWhere((page) => page < cursorPage - behindPages);
   }
 
   void _trim() {
@@ -245,9 +306,26 @@ final class StreamBuffer implements ByteSource {
           }
         }
 
+        if (batch.isEmpty && prefetchPages > 0) {
+          // The retained window is full: keep fetching past it, up to the
+          // prefetch horizon, and let those pages drop into the source's
+          // own spill instead of sleeping. This is what turns pause time
+          // on a slow connection into playback lead.
+          if (_frontier < cursorPage) _frontier = cursorPage;
+          final horizonPage = min(totalPages, cursorPage + prefetchPages);
+          while (batch.length < max(1, parallelPages) && _frontier < horizonPage) {
+            final page = _frontier++;
+            if (_ready.containsKey(page) || _loading.containsKey(page) || _prefetched.contains(page)) {
+              continue;
+            }
+            batch.add(page);
+          }
+        }
+
         if (batch.isEmpty) {
-          // Window is full or already loading; sleep until the playhead
-          // advances, a seek lands, or an in-flight page settles.
+          // Window is full or already loading, and the prefetch horizon is
+          // reached; sleep until the playhead advances, a seek lands, or
+          // an in-flight page settles.
           final wake = _wake = Completer<void>();
           await wake.future;
           _wake = null;
@@ -280,6 +358,7 @@ final class StreamBuffer implements ByteSource {
     final wake = _wake;
     if (wake != null && !wake.isCompleted) wake.complete();
     _ready.clear();
+    _prefetched.clear();
     _loading.clear();
     _inner.close();
   }

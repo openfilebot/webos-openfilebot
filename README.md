@@ -13,7 +13,7 @@ screen in the house — for LG TVs with webOS 26 or later.
 - **Built for the remote.** Arrows, OK and Back, equally at home with the Magic Remote's pointer.
   Every target is sized for three metres, and the app respects the TV's reduced-motion setting.
 - **Private by design.** No accounts, no adverts, no analytics. What you play never leaves the TV.
-- **Streamed, not stored.** Files come straight from Filecoin storage providers through the native foc engine, several at once — never through a CDN, and large files are never written to the TV's flash. Only a small cache of already-fetched blocks (at most 64 MB) may spill to disk while you watch.
+- **Streamed, not stored.** Files come straight from Filecoin storage providers through the native foc engine, several at once — never through a CDN, and files are never kept as a stored copy. While you watch, already-fetched sealed blocks may spill to a temporary cache sized from the TV's free storage (a quarter of it, at most 4 GB), so a slow connection — or a long pause — builds a playback lead instead of stalling; it is evicted as space is needed and never holds decrypted files.
 
 ## Before the first build
 

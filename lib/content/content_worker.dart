@@ -121,9 +121,30 @@ final class _ContentWorker {
 
   /// One native foc cache for the worker's life (created on first use).
   /// Created with the smart-TV profile: no FilBeam CDN, multi-SP streaming,
-  /// a bounded RAM window and a small sealed-block disk spill instead of
-  /// whole files on flash.
+  /// a bounded RAM window and a sealed-block disk spill — sized from the
+  /// TV's free storage — instead of whole files on flash.
   FocCache? _focCache;
+
+  /// The native cache's sealed spill budget, learned when it is created.
+  int _spillBytes = 0;
+
+  /// The streamed view of a file: a bounded plaintext window in RAM, with
+  /// the pump fetching a long lead past it into the native sealed spill so
+  /// slow connections and pauses build up local playback credit. The lead
+  /// is capped at three quarters of the spill's budget, so the nearest
+  /// prefetched pages are not the first ones the spill evicts.
+  StreamBuffer _tvStream(ByteSource source) {
+    final spillPages = _spillBytes <= 0
+        ? StreamBuffer.tvPrefetchPages
+        : (_spillBytes * 3 ~/ 4) ~/ StreamBuffer.defaultPageSize;
+    return StreamBuffer(
+      source,
+      aheadPages: StreamBuffer.tvAheadPages,
+      behindPages: StreamBuffer.tvBehindPages,
+      parallelPages: StreamBuffer.tvParallelPages,
+      prefetchPages: spillPages.clamp(0, StreamBuffer.tvPrefetchPages),
+    )..start();
+  }
 
   FocCache _foc(String cacheDir) {
     final existing = _focCache;
@@ -133,7 +154,9 @@ final class _ContentWorker {
       throw const HavenException(HavenErrorCode.nativeLibraryMissing,
           'This build of the native library has no foc streaming engine');
     }
-    return _focCache = native.createCache(cacheDir);
+    final created = native.createCache(cacheDir);
+    _spillBytes = created.streamSpillBytes;
+    return _focCache = created;
   }
 
   Future<WorkerReply> answer(WorkerRequest request) async {
@@ -173,7 +196,7 @@ final class _ContentWorker {
         wipe(key);
         return null;
       case ServeFile():
-        final stream = file.stream ??= StreamBuffer(file.readable)..start();
+        final stream = file.stream ??= _tvStream(file.readable);
         _server.publish(request.file, stream, file.mime);
         return _server.urlOf(request.file);
       case ReadFile(:final limit):
@@ -196,7 +219,7 @@ final class _ContentWorker {
       case AskBuffer():
         return file.stream?.status;
       case WarmupFile(:final offset, :final minBytes):
-        final stream = file.stream ??= StreamBuffer(file.readable)..start();
+        final stream = file.stream ??= _tvStream(file.readable);
         final status = await stream.warmup(offset: offset, minBytes: minBytes);
         _server.clearTrouble(request.file);
         return status;

@@ -219,6 +219,62 @@ void main() {
       expect(buffer.status!.bufferedEnd, raw.length);
     });
 
+    test('prefetches past the retained window so a pause keeps building a lead', () async {
+      const pageSize = 16 * 1024;
+      final raw = Uint8List.fromList(List.generate(pageSize * 20, (i) => (i * 13) % 251));
+      final source = _CountingSource(raw);
+      final buffer = StreamBuffer(
+        source,
+        pageSize: pageSize,
+        aheadPages: 2,
+        behindPages: 1,
+        parallelPages: 2,
+        prefetchPages: 10,
+      )..start();
+      addTearDown(buffer.close);
+
+      // The pump must fetch well past the two pages it can hold in memory,
+      // and those fetched pages must count as buffered: the source behind
+      // this buffer re-serves them from its own sealed spill.
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while ((buffer.status?.bufferedEnd ?? 0) < 10 * pageSize) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('prefetch stalled at ${buffer.status?.bufferedEnd ?? 0} of ${10 * pageSize} bytes');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(source.fetchedPages, containsAll(<int>[0, 1, 5, 9]));
+
+      // A page that was only prefetched still reads back correctly.
+      expect(await buffer.read(8 * pageSize, 1024), raw.sublist(8 * pageSize, 8 * pageSize + 1024));
+    });
+
+    test('prefetch follows a seek instead of filling from the old position', () async {
+      const pageSize = 16 * 1024;
+      final raw = Uint8List.fromList(List.generate(pageSize * 40, (i) => (i * 17) % 251));
+      final source = _CountingSource(raw);
+      final buffer = StreamBuffer(
+        source,
+        pageSize: pageSize,
+        aheadPages: 2,
+        behindPages: 1,
+        parallelPages: 2,
+        prefetchPages: 6,
+      )..start();
+      addTearDown(buffer.close);
+
+      expect(await buffer.read(30 * pageSize, 1024),
+          raw.sublist(30 * pageSize, 30 * pageSize + 1024));
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!source.fetchedPages.contains(35)) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('prefetch did not follow the seek; fetched ${source.fetchedPages}');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(buffer.status!.cursor, 30 * pageSize + 1024);
+    });
+
     test('fetches read-ahead pages concurrently, not one at a time', () async {
       const pageSize = 16 * 1024;
       final raw = Uint8List.fromList(List.generate(pageSize * 12, (i) => (i * 7) % 251));
@@ -255,6 +311,28 @@ void main() {
   });
 }
 
+
+/// A source that records which pages it was asked for.
+final class _CountingSource implements ByteSource {
+  _CountingSource(this._data);
+
+  final Uint8List _data;
+  final fetchedPages = <int>{};
+
+  @override
+  Future<int> length() async => _data.length;
+
+  @override
+  Future<Uint8List> read(int offset, int count) async {
+    checkRange(offset, count, _data.length);
+    // Tests use a 16 KiB page size; a page-aligned full-page read is a fetch.
+    fetchedPages.add(offset ~/ (16 * 1024));
+    return Uint8List.sublistView(_data, offset, offset + count);
+  }
+
+  @override
+  void close() {}
+}
 
 /// A source whose reads take real time, recording how many overlapped.
 final class _DelayedSource implements ByteSource {
