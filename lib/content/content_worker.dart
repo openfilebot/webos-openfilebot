@@ -7,16 +7,12 @@ import 'package:haven_native/haven_native.dart';
 import 'package:haven_native/pdfium.dart';
 
 import '../core/bytes.dart';
+import '../core/debug_log.dart';
 import '../core/errors.dart';
 import 'audio_tag.dart';
 import 'byte_source.dart';
-import 'car_source.dart';
-import 'fbl_source.dart';
-import 'fee_source.dart';
 import 'file_locator.dart';
-import 'foc_source.dart';
-import 'media_server.dart';
-import 'stream_buffer.dart';
+import 'stream_buffer.dart' show BufferStatus;
 
 /// What the app asks for. Each request gets exactly one [WorkerReply].
 sealed class WorkerRequest {
@@ -99,12 +95,15 @@ final class WorkerReply {
   final HavenException? error;
 }
 
-/// Entry point of the content isolate: fetching, decrypting, serving and drawing PDF pages.
+/// Entry point of the content isolate: thin non-blocking control plane over the native Rust
+/// `foc-local-first-rs` engine (plus PDFium page rendering).
 ///
-/// It lives apart so that the remote stays responsive while large chunks are being opened.
+/// Video/audio HTTP Range streaming, CAR/FBL framing, FEE AES-256-GCM decryption, and paced
+/// sealed-block prefetching all execute natively on Rust's Tokio runtime; potentially slow
+/// control calls (`PrepareFile`, `UnlockFile`, `WarmupFile`, `ReadFile`) run via `Isolate.run`
+/// so `AskBuffer`, `AskTrouble`, and `CloseFile` cancellation never block even for 1 ms.
 Future<void> contentWorker(SendPort toApp) async {
-  // The server first: if it cannot start, no port is left open and the app hears the isolate end.
-  final worker = _ContentWorker(await MediaServer.start());
+  final worker = _ContentWorker();
   final commands = ReceivePort();
   toApp.send(commands.sendPort);
   await for (final message in commands) {
@@ -113,63 +112,57 @@ Future<void> contentWorker(SendPort toApp) async {
   }
 }
 
-final class _ContentWorker {
-  _ContentWorker(this._server);
+HavenErrorCode _mapFocErrorCode(FocErrorCode code) => switch (code) {
+      FocErrorCode.network => HavenErrorCode.network,
+      FocErrorCode.rateLimited => HavenErrorCode.rateLimited,
+      FocErrorCode.badResponse || FocErrorCode.none => HavenErrorCode.badResponse,
+      FocErrorCode.keyRejected => HavenErrorCode.keyRejected,
+      FocErrorCode.pieceUnavailable => HavenErrorCode.pieceUnavailable,
+      FocErrorCode.decryptFailed => HavenErrorCode.decryptFailed,
+      FocErrorCode.unsupportedFormat => HavenErrorCode.unsupportedFormat,
+      FocErrorCode.cancelled => HavenErrorCode.cancelled,
+    };
 
-  final MediaServer _server;
+final class _ContentWorker {
   final _files = <int, _OpenFile>{};
 
-  /// One native foc cache for the worker's life (created on first use).
-  /// Created with the smart-TV profile: no FilBeam CDN, multi-SP streaming,
-  /// a bounded RAM window and a sealed-block disk spill — sized from the
-  /// TV's free storage — instead of whole files on flash.
+  /// One native foc cache for the worker's life (created on first use with the smart-TV profile).
   FocCache? _focCache;
-
-  /// The native cache's sealed spill budget, learned when it is created.
-  int _spillBytes = 0;
-
-  /// The streamed view of a file: a bounded plaintext window in RAM, with
-  /// the pump fetching a long lead past it into the native sealed spill so
-  /// slow connections and pauses build up local playback credit. The lead
-  /// is capped at three quarters of the spill's budget, so the nearest
-  /// prefetched pages are not the first ones the spill evicts.
-  StreamBuffer _tvStream(ByteSource source) {
-    final spillPages = _spillBytes <= 0
-        ? StreamBuffer.tvPrefetchPages
-        : (_spillBytes * 3 ~/ 4) ~/ StreamBuffer.defaultPageSize;
-    return StreamBuffer(
-      source,
-      aheadPages: StreamBuffer.tvAheadPages,
-      behindPages: StreamBuffer.tvBehindPages,
-      parallelPages: StreamBuffer.tvParallelPages,
-      prefetchPages: spillPages.clamp(0, StreamBuffer.tvPrefetchPages),
-    )..start();
-  }
 
   FocCache _foc(String cacheDir) {
     final existing = _focCache;
     if (existing != null) return existing;
     final native = FocNative.tryOpen();
     if (native == null) {
-      throw const HavenException(HavenErrorCode.nativeLibraryMissing,
-          'This build of the native library has no foc streaming engine');
+      throw const HavenException(
+        HavenErrorCode.nativeLibraryMissing,
+        'This build of the native library has no foc streaming engine',
+      );
     }
-    final created = native.createCache(cacheDir);
-    _spillBytes = created.streamSpillBytes;
-    return _focCache = created;
+    return _focCache = native.createCache(cacheDir);
   }
 
   Future<WorkerReply> answer(WorkerRequest request) async {
     try {
       return WorkerReply(request.id, value: await _run(request));
     } on HavenException catch (error) {
-      // The cause stays here: it may not be something that can be sent between isolates.
+      unawaited(DebugLog.line(
+          'worker ${request.runtimeType} file=${request.file}: ${error.code} ${error.detail}'));
       return WorkerReply(request.id,
           error: HavenException(error.code, error.detail, retryAt: error.retryAt));
+    } on FocNativeFailure catch (error) {
+      final code = _mapFocErrorCode(error.code);
+      unawaited(DebugLog.line(
+          'worker ${request.runtimeType} file=${request.file}: foc ${error.code} ${error.message}'));
+      return WorkerReply(request.id, error: HavenException(code, error.message));
     } on NativeFailure catch (error) {
+      unawaited(DebugLog.line(
+          'worker ${request.runtimeType} file=${request.file}: native ${error.message}'));
       return WorkerReply(request.id,
           error: HavenException(HavenErrorCode.unsupportedFormat, error.message));
     } on Object catch (error) {
+      unawaited(DebugLog.line(
+          'worker ${request.runtimeType} file=${request.file}: ${error.runtimeType} $error'));
       return WorkerReply(request.id,
           error: HavenException(HavenErrorCode.badResponse, 'Unexpected ${error.runtimeType}'));
     }
@@ -178,50 +171,75 @@ final class _ContentWorker {
   Future<Object?> _run(WorkerRequest request) async {
     if (request is PrepareFile) return _prepare(request);
     if (request is CloseFile) {
-      _server.withdraw(request.file);
       _files.remove(request.file)?.close();
       return null;
     }
     final file = _files[request.file];
-    if (file == null) throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+    if (file == null || file.isClosed) {
+      throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+    }
     switch (request) {
       case PrepareFile() || CloseFile():
-        return null; // Handled above.
+        return null;
       case UnlockFile(:final key):
-        final opened = await FeeSource.open(file.source, file.envelope!, key);
-        // Opens the first part now, so a wrong key is reported here and not by the player.
-        if (await opened.length() > 0) await opened.read(0, 1);
-        file.source = opened;
-        file.envelope = null;
+        file.ensurePrepared();
+        final handle = file.nativeHandle;
+        final keyData = TransferableTypedData.fromList([key]);
         wipe(key);
+        await Isolate.run(() => FocNative.unlockFile(handle, keyData));
+        if (file.isClosed) {
+          throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+        }
+        file.needsKey = false;
         return null;
       case ServeFile():
-        final stream = file.stream ??= _tvStream(file.readable);
-        _server.publish(request.file, stream, file.mime);
-        return _server.urlOf(request.file);
+        file.ensureReadable();
+        final url = file.native.serveFile(file.nativeHandle);
+        unawaited(DebugLog.line('serve file=${request.file} -> $url'));
+        return url;
       case ReadFile(:final limit):
-        return TransferableTypedData.fromList([await file.readWhole(limit)]);
+        return file.readWholeTransferable(limit);
       case ReadAudioTag():
-        return AudioTag.read(file.stream ?? file.readable);
+        file.ensureReadable();
+        return AudioTag.read(_NativeFileByteSource(file));
       case OpenPdf(:final limit):
-        file.pdf ??= PdfDocument.open(await file.readWhole(limit));
+        final data = await file.readWholeTransferable(limit);
+        if (file.isClosed) {
+          throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+        }
+        file.pdf ??= PdfDocument.open(data.materialize().asUint8List());
         return file.pdf!.pages;
       case DrawPdfPage(:final page, :final width):
-        final drawn = file.pdf!.render(page, width);
+        final pdf = file.pdf;
+        if (pdf == null) {
+          throw const HavenException(HavenErrorCode.badResponse, 'The PDF is not open');
+        }
+        final drawn = pdf.render(page, width);
         return (
           width: drawn.width,
           height: drawn.height,
           bgra: TransferableTypedData.fromList([drawn.bgra]),
         );
       case AskTrouble():
-        final trouble = _server.troubleWith(request.file);
-        return trouble == null ? null : HavenException(trouble.code, trouble.detail);
+        if (!file.prepared || file.isClosed) return null;
+        final trouble = file.native.trouble(file.nativeHandle);
+        return trouble == null
+            ? null
+            : HavenException(_mapFocErrorCode(trouble.code), trouble.detail);
       case AskBuffer():
-        return file.stream?.status;
+        if (!file.prepared || file.needsKey || file.isClosed) return null;
+        return file.native.bufferStatus(file.nativeHandle);
       case WarmupFile(:final offset, :final minBytes):
-        final stream = file.stream ??= _tvStream(file.readable);
-        final status = await stream.warmup(offset: offset, minBytes: minBytes);
-        _server.clearTrouble(request.file);
+        file.ensureReadable();
+        final handle = file.nativeHandle;
+        final status = await Isolate.run(
+          () => FocNative.warmupFile(handle, offset: offset, minBytes: minBytes),
+        );
+        if (file.isClosed) {
+          throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+        }
+        unawaited(DebugLog.line(
+            'warmup file=${request.file} offset=$offset -> ahead=${status.bufferedAhead} end=${status.bufferedEnd}/${status.length}'));
         return status;
     }
   }
@@ -229,73 +247,108 @@ final class _ContentWorker {
   Future<bool> _prepare(PrepareFile request) async {
     final locator = request.locator;
     final foc = _foc(locator.focCacheDir);
-    // Every piece — the file's own and each FBL leaf — streams from the SPs
-    // through the same native source; CAR/FBL/FEE layers sit on top of it.
-    ByteSource piece(String cid) => FocByteSource(NativePieceStream(foc.openPieceStream(
-          cid,
-          size: locator.pieceCid == cid ? (locator.sizeBytes ?? 0) : 0,
-          calibration: locator.calibration,
-        )));
-    var source = piece(locator.pieceCid);
-    final file = _files[request.file] = _OpenFile(source, locator.mime);
+    final nativeHandle = foc.reserveFile();
+    final file = _files[request.file] = _OpenFile(foc.native, nativeHandle);
+    unawaited(DebugLog.line(
+        'prepare file=${request.file} piece=${locator.pieceCid} size=${locator.sizeBytes} sealed=${locator.isSealed}'));
     try {
-      source = file.source = await CarSource.open(source);
-      source = file.source = await FblSource.open(source, piece);
-      file.envelope = await FeeSource.envelopeOf(source);
+      final pieceCid = locator.pieceCid;
+      final size = locator.sizeBytes ?? 0;
+      final calibration = locator.calibration;
+      final isSealed = locator.isSealed;
+      final mime = locator.mime;
+      final needsKey = await Isolate.run(
+        () => FocNative.prepareReservedFile(
+          fileHandle: nativeHandle,
+          pieceCid: pieceCid,
+          size: size,
+          calibration: calibration,
+          isSealed: isSealed,
+          mime: mime,
+        ),
+      );
+      if (file.isClosed) {
+        throw const HavenException(HavenErrorCode.cancelled, 'Closed while opening');
+      }
+      file.prepared = true;
+      file.needsKey = needsKey;
+      unawaited(DebugLog.line('prepare file=${request.file} done sealed=$needsKey'));
+      return needsKey;
     } on Object {
       _files.remove(request.file);
       file.close();
       rethrow;
     }
-    if (file.isClosed) throw const HavenException(HavenErrorCode.cancelled, 'Closed while opening');
-    if (locator.isSealed != (file.envelope != null)) {
-      // Handing sealed bytes to a player, or asking a wallet to sign for a clear file, would both
-      // end in a baffling failure later.
-      throw HavenException(
-          HavenErrorCode.unsupportedFormat,
-          locator.isSealed
-              ? 'The file is sealed in a way this app cannot read'
-              : 'The file is sealed, but the index has no key for it');
-    }
-    return file.envelope != null;
   }
 }
 
 final class _OpenFile {
-  _OpenFile(this.source, this.mime);
+  _OpenFile(this.native, this.nativeHandle);
 
-  ByteSource source;
-  final String mime;
-
-  /// Set while the file is still locked.
-  FeeEnvelope? envelope;
-  StreamBuffer? stream;
+  final FocNative native;
+  final int nativeHandle;
   PdfDocument? pdf;
+  bool prepared = false;
+  bool needsKey = false;
   bool isClosed = false;
 
-  ByteSource get readable {
-    if (envelope != null) throw const HavenException(HavenErrorCode.keyRejected, 'Still locked');
-    return source;
+  void ensurePrepared() {
+    if (isClosed) throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+    if (!prepared) {
+      throw const HavenException(HavenErrorCode.badResponse, 'The file is still opening');
+    }
   }
 
-  Future<Uint8List> readWhole(int limit) async {
-    final from = readable;
-    final length = await from.length();
+  void ensureReadable() {
+    ensurePrepared();
+    if (needsKey) throw const HavenException(HavenErrorCode.keyRejected, 'Still locked');
+  }
+
+  Future<TransferableTypedData> readWholeTransferable(int limit) async {
+    ensureReadable();
+    final length = native.fileLength(nativeHandle);
     if (length > limit) {
-      throw HavenException(HavenErrorCode.unsupportedFormat,
-          'The file is ${length >> 20} MB, more than this TV can hold at once');
+      throw HavenException(
+        HavenErrorCode.unsupportedFormat,
+        'The file is ${length >> 20} MB, more than this TV can hold at once',
+      );
     }
-    return from.read(0, length);
+    final handle = nativeHandle;
+    final data = await Isolate.run(() => FocNative.readFileRange(handle, 0, length));
+    if (isClosed) throw const HavenException(HavenErrorCode.cancelled, 'The file was closed');
+    return data;
   }
 
   void close() {
+    if (isClosed) return;
     isClosed = true;
     pdf?.close();
-    final buffered = stream;
-    if (buffered != null) {
-      buffered.close();
-    } else {
-      source.close();
-    }
+    native.closeFile(nativeHandle);
   }
+}
+
+/// Thin range adapter for [AudioTag.read], fetching only the ID3 header/frames at byte 0.
+final class _NativeFileByteSource implements ByteSource {
+  _NativeFileByteSource(this._file);
+
+  final _OpenFile _file;
+
+  @override
+  Future<int> length() async {
+    _file.ensureReadable();
+    return _file.native.fileLength(_file.nativeHandle);
+  }
+
+  @override
+  Future<Uint8List> read(int offset, int count) async {
+    final total = await length();
+    checkRange(offset, count, total);
+    if (count == 0) return Uint8List(0);
+    final handle = _file.nativeHandle;
+    final data = await Isolate.run(() => FocNative.readFileRange(handle, offset, count));
+    return data.materialize().asUint8List();
+  }
+
+  @override
+  void close() {}
 }

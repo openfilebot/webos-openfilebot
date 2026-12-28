@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../core/bytes.dart';
+import '../core/debug_log.dart';
 import '../core/errors.dart';
 import 'byte_source.dart';
 
@@ -83,6 +84,7 @@ final class MediaServer {
       await _stream(served, response, range.start, range.end);
     } on HavenException catch (error) {
       served?.trouble = error;
+      unawaited(DebugLog.line('serve read ${error.code} ${error.detail}'));
       response.statusCode = HttpStatus.badGateway;
       await response.close().catchError((Object _) => null);
     } on Exception {
@@ -115,6 +117,7 @@ final class MediaServer {
       if (!stream.stopped) await socket.close();
     } on HavenException catch (error) {
       served.trouble = error;
+      unawaited(DebugLog.line('stream read ${error.code} ${error.detail}'));
     } on Exception {
       // As above: the player closed the connection.
     } finally {

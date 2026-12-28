@@ -2,6 +2,7 @@ pub mod abi;
 pub mod car;
 pub mod cose;
 pub mod cbor;
+pub mod dag_pb;
 pub mod eip55;
 pub mod fbl;
 pub mod http_validation;

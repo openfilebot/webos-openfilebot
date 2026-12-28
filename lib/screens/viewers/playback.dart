@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../content/content_service.dart';
+import '../../core/debug_log.dart';
 import '../../core/errors.dart';
 import '../../state/settings.dart';
 import '../../ui/copy.dart';
@@ -51,6 +52,7 @@ final class Playback extends ChangeNotifier {
   bool _wantsToPlay = true;
   bool _rebuffering = false;
   bool _recovering = false;
+  bool _pollingInFlight = false;
   bool _ready = false;
   bool _everReady = false;
   bool _ended = false;
@@ -134,7 +136,8 @@ final class Playback extends ChangeNotifier {
       });
       unawaited(_pollBuffer());
       _tell();
-    } on Object {
+    } on Object catch (error) {
+      unawaited(DebugLog.line('playback open failed: $error'));
       await _handleFailure();
     }
   }
@@ -194,47 +197,63 @@ final class Playback extends ChangeNotifier {
     _rebuffering = true;
     _rebufferSince = DateTime.now();
     unawaited(_player!.pause());
+    unawaited(DebugLog.line('playback rebuffers at ${position.inSeconds}s'));
     _tell();
     unawaited(_pollBuffer());
   }
 
   Future<void> _pollBuffer() async {
-    if (_gone || _problem != null || _target != null) return;
-    BufferStatus? status;
+    if (_gone || _problem != null || _target != null || _pollingInFlight) return;
+    _pollingInFlight = true;
     try {
-      status = await file.bufferStatus();
-    } on Object {
-      return;
-    }
-    if (_gone || status == null || status.length <= 0) return;
-
-    final nextBuffered = status.bufferedEnd >= status.length
-        ? 1.0
-        : (progress + status.bufferedAhead / status.length).clamp(0.0, 1.0);
-    final changed = (nextBuffered - _buffered).abs() >= 0.002;
-    _buffered = nextBuffered;
-
-    if (_rebuffering && _wantsToPlay && !_recovering && _target == null) {
-      final remaining = max(0, status.length - status.cursor);
-      final target = min(remaining, _cushionBytesFor(status.length));
-      final waited = DateTime.now().difference(_rebufferSince ?? DateTime.now());
-      final minEscape = min(remaining, _minCushionBytes);
-      final ready = status.bufferedAhead >= target ||
-          status.bufferedEnd >= status.length ||
-          (waited >= _maxRebufferHold && status.bufferedAhead >= minEscape);
-      if (ready) {
-        _rebuffering = false;
-        _rebufferSince = null;
-        final player = _player;
-        if (player != null && !_gone && _wantsToPlay) {
-          await player.play();
-        }
-        _tell();
+      BufferStatus? status;
+      try {
+        status = await file.bufferStatus().timeout(const Duration(seconds: 3));
+      } on Object {
         return;
       }
-    }
+      if (_gone || status == null || status.length <= 0) return;
 
-    if (changed) _tell();
+      final nextBuffered = status.bufferedEnd >= status.length
+          ? 1.0
+          : (progress + status.bufferedAhead / status.length).clamp(0.0, 1.0);
+      final changed = (nextBuffered - _buffered).abs() >= 0.002;
+      _buffered = nextBuffered;
+
+      if (_rebuffering && _wantsToPlay && !_recovering && _target == null) {
+        final remaining = max(0, status.length - status.cursor);
+        final target = min(remaining, _cushionBytesFor(status.length));
+        final waited = DateTime.now().difference(_rebufferSince ?? DateTime.now());
+        final minEscape = min(remaining, _minCushionBytes);
+        final ready = status.bufferedAhead >= target ||
+            status.bufferedEnd >= status.length ||
+            (waited >= _maxRebufferHold && status.bufferedAhead >= minEscape);
+        if (ready) {
+          _rebuffering = false;
+          _rebufferSince = null;
+          final player = _player;
+          if (player != null && !_gone && _wantsToPlay) {
+            await player.play();
+          }
+          _tell();
+          return;
+        }
+        // Never spin silently forever if a paused player ran dry and no bytes arrive within the
+        // rebuffer hold window: escalate into recovery (or surface the error screen).
+        if (waited >= _maxRebufferHold) {
+          unawaited(DebugLog.line(
+              'playback rebuffer stalled after ${waited.inSeconds}s (ahead=${status.bufferedAhead}); recovering'));
+          _rebuffering = false;
+          _rebufferSince = null;
+          unawaited(_handleFailure());
+          return;
+        }
+      }
+
+      if (changed) _tell();
+    } finally {
+      _pollingInFlight = false;
+    }
   }
 
   int _cushionBytesFor(int totalBytes) {
@@ -259,6 +278,9 @@ final class Playback extends ChangeNotifier {
         trouble.code == HavenErrorCode.network ||
         trouble.code == HavenErrorCode.rateLimited ||
         trouble.code == HavenErrorCode.pieceUnavailable;
+    unawaited(DebugLog.line(
+        'playback failure trouble=${trouble?.code} ${trouble?.detail} transient=$transient '
+        'attempts=$_recoverAttempts everReady=$_everReady'));
 
     if (_everReady && transient && _recoverAttempts < _maxAutoRecovers) {
       await _recover();
@@ -290,11 +312,13 @@ final class Playback extends ChangeNotifier {
       await Future<void>.delayed(Duration(milliseconds: waitMs));
       if (_gone) return;
       try {
-        await file.warmup(minBytes: _minCushionBytes);
+        await file.warmup(minBytes: _minCushionBytes).timeout(const Duration(seconds: 25));
         if (_gone) return;
+        unawaited(DebugLog.line('playback recover attempt=$_recoverAttempts warmed at $resumeAt'));
         await _open(resumeFrom: resumeAt);
         return;
-      } on Object {
+      } on Object catch (error) {
+        unawaited(DebugLog.line('playback recover attempt=$_recoverAttempts failed: $error'));
         // Next recovery round, if any remain.
       }
     }

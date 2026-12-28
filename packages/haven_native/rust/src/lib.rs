@@ -15,8 +15,11 @@ pub mod ffi;
 // package:haven_native/foc_native.dart (optional: absent on older builds).
 #[allow(unused_imports)]
 pub use foc_ffi::{
-    foc_abi_version, foc_cache_free, foc_cache_get, foc_cache_get_ex, foc_cache_new, foc_free_bytes,
-    foc_last_error, foc_media_publish_fee_piece, foc_media_publish_piece, foc_media_publish_piece_ex,
+    foc_abi_version, foc_cache_free, foc_cache_get, foc_cache_get_ex, foc_cache_new,
+    foc_cache_stream_spill_bytes, foc_file_buffer_status, foc_file_close, foc_file_length,
+    foc_file_prepare, foc_file_read, foc_file_reserve, foc_file_serve, foc_file_trouble,
+    foc_file_unlock, foc_file_warmup, foc_free_bytes, foc_last_error, foc_last_error_code,
+    foc_media_publish_fee_piece, foc_media_publish_piece, foc_media_publish_piece_ex,
     foc_media_server_free, foc_media_server_new, foc_media_withdraw, foc_stream_close,
     foc_stream_length, foc_stream_open_ipfs, foc_stream_open_piece, foc_stream_read,
 };

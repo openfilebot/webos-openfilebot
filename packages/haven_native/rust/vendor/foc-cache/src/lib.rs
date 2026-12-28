@@ -1,6 +1,7 @@
 pub mod bench;
 pub mod block_map;
 pub mod config;
+pub mod content;
 pub mod fbl_session;
 pub mod fee;
 pub mod media;
@@ -32,6 +33,8 @@ pub struct FocCache {
     remote: RemoteStore,
     disk: Option<DiskStore>,
     arena: Arc<SparseArenaStore>,
+    stream_pool: Arc<stream::SharedStreamPool>,
+    spill: Option<Arc<stream::SpillCache>>,
 }
 
 impl FocCache {
@@ -47,7 +50,22 @@ impl FocCache {
             (None, _) => None,
         };
         let arena = Arc::new(SparseArenaStore::new(config.ram_arena_max_bytes));
-        Ok(Self { config, stats, registry, scheduler, remote, disk, arena })
+        let stream_pool = stream::SharedStreamPool::new(config.ram_arena_max_bytes);
+        let spill = config
+            .cache_dir
+            .as_ref()
+            .and_then(|d| stream::SpillCache::open(d.join("stream-spill"), config.stream_disk_cache_bytes));
+        Ok(Self {
+            config,
+            stats,
+            registry,
+            scheduler,
+            remote,
+            disk,
+            arena,
+            stream_pool,
+            spill,
+        })
     }
 
     pub fn config(&self) -> &Config {
@@ -55,6 +73,15 @@ impl FocCache {
     }
     pub fn remote(&self) -> &RemoteStore {
         &self.remote
+    }
+    pub fn scheduler(&self) -> &Arc<TransferScheduler> {
+        &self.scheduler
+    }
+    pub fn stream_pool(&self) -> &Arc<stream::SharedStreamPool> {
+        &self.stream_pool
+    }
+    pub fn spill(&self) -> Option<&Arc<stream::SpillCache>> {
+        self.spill.as_ref()
     }
     /// Ranked serving SP base URLs for a piece (explicit, else on-chain probe).
     pub async fn candidate_urls(&self, piece_ref: &PieceRef) -> Vec<String> {

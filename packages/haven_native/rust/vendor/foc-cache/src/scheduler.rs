@@ -103,22 +103,6 @@ impl Inner {
         }
         self.notify.notify_waiters();
     }
-    fn try_take(&self, priority: TransferPriority) -> Option<Permit> {
-        let total = self.active_total.load(Ordering::SeqCst);
-        let bg_active = self.active_background.load(Ordering::SeqCst);
-        let is_bg = priority == TransferPriority::Background;
-        if total >= self.max_total {
-            return None;
-        }
-        if is_bg && bg_active >= self.max_background {
-            return None;
-        }
-        self.active_total.fetch_add(1, Ordering::SeqCst);
-        if is_bg {
-            self.active_background.fetch_add(1, Ordering::SeqCst);
-        }
-        Some(Permit { sched: unsafe { std::mem::transmute::<&Inner, Arc<Inner>>(self) }.clone(), background: is_bg })
-    }
 }
 
 pub struct TransferScheduler {

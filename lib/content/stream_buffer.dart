@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../core/debug_log.dart';
 import 'byte_source.dart';
 
 /// Snapshot of how far ahead of the active stream cursor bytes are already in memory.
@@ -48,14 +49,13 @@ final class StreamBuffer implements ByteSource {
   static const defaultBehindPages = 4;
   static const _pinnedExtraPages = 2;
 
-  /// The profile the TV player runs with: ~96 MiB of plaintext held in RAM,
-  /// and a ~1.5 GiB fetched lead behind it in the native sealed spill, sized
-  /// to stay under the spill's own budget so the nearest prefetched pages
-  /// are not the ones it evicts first.
-  static const tvAheadPages = 96;
-  static const tvBehindPages = 8;
-  static const tvParallelPages = 8;
-  static const tvPrefetchPages = 1536;
+  /// Retained profile for standalone Dart [ByteSource] consumers (tests / in-memory sources).
+  /// Live TV streaming now runs its sealed two-zone prefetcher natively in Rust rather than
+  /// pumping decrypted pages on a Dart isolate.
+  static const tvAheadPages = 32;
+  static const tvBehindPages = 4;
+  static const tvParallelPages = 4;
+  static const tvPrefetchPages = 0;
 
   final _ready = <int, Uint8List>{};
 
@@ -68,6 +68,7 @@ final class StreamBuffer implements ByteSource {
   int? _length;
   int _cursor = 0;
   int _frontier = 0;
+  int _lastLoggedMilestone = -1;
   int _readEpoch = 0;
   bool _pumping = false;
   bool _closed = false;
@@ -334,14 +335,30 @@ final class StreamBuffer implements ByteSource {
 
         final results = await Future.wait([for (final page in batch) load(page)]);
         if (_closed) return;
+        // Always yield to the Dart event queue between pump batches so socket I/O, timers,
+        // and isolate messages on the same isolate can never be starved by microtask chains.
+        await Future<void>.delayed(Duration.zero);
+        if (_closed) return;
         if (results.contains(false)) {
           failures++;
+          if (failures == 1 || failures % 20 == 0) {
+            unawaited(DebugLog.line(
+                'pump failed x$failures near page ${batch.first} ready=${_ready.length} loading=${_loading.length} prefetched=${_prefetched.length}'));
+          }
           final waitMs = min(5000, 600 * (1 << min(failures - 1, 3)));
           final wake = _wake = Completer<void>();
           await Future.any([wake.future, Future<void>.delayed(Duration(milliseconds: waitMs))]);
           _wake = null;
         } else {
           failures = 0;
+          if (prefetchPages > 0 && batch.first >= cursorPage + aheadPages) {
+            final milestone = _frontier ~/ 256;
+            if (milestone != _lastLoggedMilestone) {
+              _lastLoggedMilestone = milestone;
+              unawaited(DebugLog.line(
+                  'prefetch frontier=${_frontier} cursor=$cursorPage ready=${_ready.length}'));
+            }
+          }
         }
       }
     } on Object {

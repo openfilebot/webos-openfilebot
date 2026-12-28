@@ -249,7 +249,8 @@ impl Config {
             cache_dir: Some(cache_dir),
             storage_policy: StoragePolicy::Hybrid { max_disk_piece_bytes: 16 * 1024 * 1024 },
             disk_quota_bytes: 256 * 1024 * 1024,
-            ram_arena_max_bytes: 128 * 1024 * 1024,
+            // Global shared block pool across all open streams/FBL leaves (no Dart double-buffer).
+            ram_arena_max_bytes: 64 * 1024 * 1024,
             stream_disk_cache_bytes,
             verification_mode: PieceVerificationMode::WhenPieceCidV2,
             // TVs never use the metered FilBeam CDN: direct SPs only.
@@ -386,7 +387,7 @@ mod tests {
     #[test]
     fn smart_tv_profile_is_sized_for_current_tvs() {
         let cfg = Config::smart_tv(PathBuf::from("/tmp/x"));
-        assert_eq!(cfg.ram_arena_max_bytes, 128 * 1024 * 1024);
+        assert_eq!(cfg.ram_arena_max_bytes, 64 * 1024 * 1024);
         assert_eq!(cfg.disk_quota_bytes, 256 * 1024 * 1024);
         cfg.validate().unwrap();
     }

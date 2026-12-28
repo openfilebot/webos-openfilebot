@@ -60,6 +60,53 @@ pub struct FilecoinRegistry {
     registry_overrides: Mutex<HashMap<FocChain, String>>,
 }
 
+pub struct LiveDiscovery {
+    urls: std::sync::Mutex<Vec<String>>,
+    done: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl LiveDiscovery {
+    pub fn from_static(urls: Vec<String>) -> Arc<Self> {
+        Arc::new(Self {
+            urls: std::sync::Mutex::new(urls),
+            done: std::sync::atomic::AtomicBool::new(true),
+            notify: tokio::sync::Notify::new(),
+        })
+    }
+
+    fn empty_pending() -> Arc<Self> {
+        Arc::new(Self {
+            urls: std::sync::Mutex::new(Vec::new()),
+            done: std::sync::atomic::AtomicBool::new(false),
+            notify: tokio::sync::Notify::new(),
+        })
+    }
+
+    pub fn snapshot(&self) -> (Vec<String>, bool) {
+        let urls = self.urls.lock().unwrap().clone();
+        let done = self.done.load(std::sync::atomic::Ordering::SeqCst);
+        (urls, done)
+    }
+
+    /// Waits until at least `min_count` providers have answered `200 OK`, or all probes finish.
+    /// Zero-barrier: `min_count = 1` returns at t ~ 100 ms when the fastest SP answers HEAD,
+    /// without waiting 8 s for dead SPs to time out.
+    pub async fn wait_until_at_least(&self, min_count: usize) -> (Vec<String>, bool) {
+        loop {
+            let notified = self.notify.notified();
+            {
+                let urls = self.urls.lock().unwrap();
+                let done = self.done.load(std::sync::atomic::Ordering::SeqCst);
+                if urls.len() >= min_count || done {
+                    return (urls.clone(), done);
+                }
+            }
+            notified.await;
+        }
+    }
+}
+
 impl FilecoinRegistry {
     pub fn new(config: Config, stats: Arc<EndpointStats>) -> Self {
         let http = reqwest::Client::builder()
@@ -259,6 +306,112 @@ impl FilecoinRegistry {
 
     pub async fn find_any_provider(&self, chain: FocChain, piece_cid: &str) -> Option<Provider> {
         self.find_providers(chain, piece_cid, 1).await.into_iter().next()
+    }
+
+    /// Zero-barrier streaming SP discovery: emits each validated SP into `LiveDiscovery` the
+    /// instant its `HEAD /piece/{cid}` succeeds, while slower SP probes continue in the background.
+    pub fn discover_providers_live(self: &Arc<Self>, chain: FocChain, piece_cid: &str) -> Arc<LiveDiscovery> {
+        if !self.config.enable_chain_provider_resolution {
+            return LiveDiscovery::from_static(Vec::new());
+        }
+        let live = LiveDiscovery::empty_pending();
+        let me = self.clone();
+        let cid = piece_cid.to_string();
+        let live_c = live.clone();
+        tokio::spawn(async move {
+            let key = Self::piece_key(chain, &cid);
+            {
+                let cache = me.piece_cache.lock().await;
+                if let Some(c) = cache.get(&key) {
+                    let ttl = if c.providers.is_empty() {
+                        me.config.negative_piece_resolution_ttl
+                    } else {
+                        me.config.piece_resolution_ttl
+                    };
+                    let fresh = now_ms() - c.fetched_at_ms < ttl.as_millis() as i64;
+                    if fresh && c.complete {
+                        let urls: Vec<String> = c.providers.iter().map(|p| p.service_url.clone()).collect();
+                        *live_c.urls.lock().unwrap() = me.stats.rank_urls(&urls, 1_040_384);
+                        live_c.done.store(true, std::sync::atomic::Ordering::SeqCst);
+                        live_c.notify.notify_waiters();
+                        return;
+                    }
+                }
+            }
+            let registry = me.providers_for(chain).await;
+            if registry.is_empty() {
+                live_c.done.store(true, std::sync::atomic::Ordering::SeqCst);
+                live_c.notify.notify_waiters();
+                return;
+            }
+            let urls: Vec<String> = registry.iter().map(|p| p.service_url.clone()).collect();
+            let ranked_urls = me.stats.rank_urls(&urls, 1_040_384);
+            let by_url: HashMap<String, Provider> =
+                registry.into_iter().map(|p| (p.service_url.clone(), p)).collect();
+            let ordered: Vec<Provider> = ranked_urls.iter().filter_map(|u| by_url.get(u).cloned()).collect();
+
+            let sem = Arc::new(tokio::sync::Semaphore::new(me.config.probe_concurrency.max(1)));
+            let found_providers = Arc::new(Mutex::new(Vec::<Provider>::new()));
+            let mut handles = Vec::with_capacity(ordered.len());
+            for p in ordered {
+                let permit_sem = sem.clone();
+                let found_c = found_providers.clone();
+                let http = me.probe_http.clone();
+                let stats = me.stats.clone();
+                let cid_c = cid.clone();
+                let live_hit = live_c.clone();
+                handles.push(tokio::spawn(async move {
+                    let _permit = permit_sem.acquire().await.ok();
+                    let url = format!("{}/piece/{}", p.service_url.trim_end_matches('/'), cid_c);
+                    let start = std::time::Instant::now();
+                    match http.head(&url).header("Accept-Encoding", "identity").send().await {
+                        Ok(r) => {
+                            let code = r.status().as_u16();
+                            let ct = r.headers().get("content-type").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+                            let ce = r.headers().get("content-encoding").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+                            let cl: Option<i64> = r.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok());
+                            if validate_piece_response_headers(code, ct.as_deref(), ce.as_deref(), cl, &cid_c).is_none() {
+                                let rtt = start.elapsed().as_millis() as i64;
+                                stats.record_header_success(&p.service_url, rtt, None);
+                                found_c.lock().await.push(p.clone());
+                                {
+                                    let mut u = live_hit.urls.lock().unwrap();
+                                    if !u.contains(&p.service_url) {
+                                        u.push(p.service_url.clone());
+                                        *u = stats.rank_urls(&u, 1_040_384);
+                                    }
+                                }
+                                live_hit.notify.notify_waiters();
+                            } else if code == 429 {
+                                stats.record_rate_limit(&p.service_url, None);
+                            } else if code >= 500 {
+                                stats.record_transient_failure(&p.service_url);
+                            }
+                        }
+                        Err(_) => {
+                            stats.record_transient_failure(&p.service_url);
+                        }
+                    }
+                }));
+            }
+            futures_util::future::join_all(handles).await;
+            let mut final_providers = found_providers.lock().await.clone();
+            let final_urls: Vec<String> = final_providers.iter().map(|p| p.service_url.clone()).collect();
+            let ranked = me.stats.rank_urls(&final_urls, 1_040_384);
+            final_providers.sort_by_key(|p| ranked.iter().position(|u| u == &p.service_url).unwrap_or(usize::MAX));
+            me.piece_cache.lock().await.insert(
+                key,
+                CachedPiece {
+                    providers: final_providers,
+                    fetched_at_ms: now_ms(),
+                    complete: true,
+                },
+            );
+            *live_c.urls.lock().unwrap() = ranked;
+            live_c.done.store(true, std::sync::atomic::Ordering::SeqCst);
+            live_c.notify.notify_waiters();
+        });
+        live
     }
 
     /// HEAD-probe `ordered` providers; returns (serving providers, completed_normally).
