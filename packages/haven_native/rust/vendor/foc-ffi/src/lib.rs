@@ -24,8 +24,14 @@ struct ServerHandle {
     runtime: std::sync::Arc<tokio::runtime::Runtime>,
 }
 
+struct StreamHandle {
+    stream: std::sync::Arc<foc_cache::stream::StreamingPiece>,
+    runtime: tokio::runtime::Runtime,
+}
+
 static HANDLES: Mutex<Option<HashMap<u64, CacheHandle>>> = Mutex::new(None);
 static SERVERS: Mutex<Option<HashMap<u64, ServerHandle>>> = Mutex::new(None);
+static STREAMS: Mutex<Option<HashMap<u64, StreamHandle>>> = Mutex::new(None);
 
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").unwrap());
@@ -298,7 +304,10 @@ fn publish_url_ex(
 ) -> Result<c_int, String> {
     let url = with_server(server_handle, |h| {
         let pref = build_piece_ref(piece_cid, size, chain, urls_csv);
-        let seekable = std::sync::Arc::new(foc_cache::seekable::SeekablePiece::new(h.cache.clone(), pref));
+        // Streaming source: multi-SP Range reads in a bounded RAM window
+        // (plus small disk spill); the whole piece is never materialised.
+        let seekable: std::sync::Arc<foc_cache::stream::StreamingPiece> =
+            std::sync::Arc::new(foc_cache::stream::StreamingPiece::new(h.cache.clone(), pref));
         let source: std::sync::Arc<dyn foc_cache::media::RangeSource> = match fee_key {
             None => seekable,
             Some(key) => {
@@ -413,6 +422,164 @@ pub extern "C" fn foc_media_withdraw(server: u64, file: i64) -> c_int {
     }
 }
 
+// ---------------- Streaming random access (TV data path) ----------------
+//
+// A stream is a bounded-window, multi-SP `Range` reader: `foc_stream_read`
+// fetches only the blocks covering the requested slice (concurrently, from
+// different SPs), holds them in a small RAM window with a bounded sealed-
+// block disk spill, and never downloads the whole piece or writes large
+// content to flash. No FilBeam/CDN URL is ever built on this path
+// (`build_piece_ref` leaves `cdn_enabled` false, and `smart_tv` caches set
+// `CdnPolicy::Disabled`).
+
+fn with_stream<R, F: FnOnce(&mut StreamHandle) -> Result<R, String>>(handle: u64, f: F) -> Result<R, String> {
+    let mut g = STREAMS.lock().map_err(|_| "stream registry poisoned".to_string())?;
+    let map = g.as_mut().ok_or("no streams created")?;
+    let h = map.get_mut(&handle).ok_or(format!("unknown stream handle {handle}"))?;
+    f(h)
+}
+
+fn open_stream(stream: foc_cache::stream::StreamingPiece) -> Result<u64, String> {
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+    let mut g = STREAMS.lock().map_err(|_| "poisoned".to_string())?;
+    g.get_or_insert_with(HashMap::new)
+        .insert(id, StreamHandle { stream: std::sync::Arc::new(stream), runtime });
+    Ok(id)
+}
+
+/// Open a streaming reader for a piece. Provider URLs are comma-separated
+/// SP bases (NULL/empty = on-chain discovery + HEAD probing inside Rust).
+/// Returns stream handle (>0) or 0 on error.
+#[no_mangle]
+pub extern "C" fn foc_stream_open_piece(
+    cache_handle: u64,
+    piece_cid_utf8: *const c_char,
+    size: u64,
+    chain: u32,
+    urls_csv_utf8: *const c_char,
+) -> u64 {
+    match guard(|| {
+        let cid = cstr(piece_cid_utf8)?;
+        let urls = opt_cstr(urls_csv_utf8)?;
+        with_cache(cache_handle, |h| {
+            let pref = build_piece_ref(&cid, size, chain, urls.as_deref());
+            open_stream(foc_cache::stream::StreamingPiece::new(h.cache.clone(), pref))
+        })
+    }) {
+        Ok(id) => id,
+        Err(e) => {
+            set_error(&e);
+            0
+        }
+    }
+}
+
+/// Open a streaming reader for a clear `/ipfs/{rootCid}` object on the SPs.
+/// `raw` != 0 requests `?format=raw`. Provider URLs as in `foc_stream_open_piece`.
+#[no_mangle]
+pub extern "C" fn foc_stream_open_ipfs(
+    cache_handle: u64,
+    root_cid_utf8: *const c_char,
+    raw: c_int,
+    chain: u32,
+    urls_csv_utf8: *const c_char,
+) -> u64 {
+    match guard(|| {
+        let root = cstr(root_cid_utf8)?;
+        let urls = opt_cstr(urls_csv_utf8)?;
+        with_cache(cache_handle, |h| {
+            let urls: Vec<String> = urls
+                .map(|s| s.split(',').map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect())
+                .unwrap_or_default();
+            let foc_chain = if chain == 1 {
+                foc_cache::config::FocChain::Calibration
+            } else {
+                foc_cache::config::FocChain::Mainnet
+            };
+            open_stream(foc_cache::stream::StreamingPiece::ipfs(h.cache.clone(), root, raw != 0, urls, foc_chain))
+        })
+    }) {
+        Ok(id) => id,
+        Err(e) => {
+            set_error(&e);
+            0
+        }
+    }
+}
+
+/// Total stream length in bytes via `*out_len`. 0 ok, -1 error.
+#[no_mangle]
+pub extern "C" fn foc_stream_length(handle: u64, out_len: *mut u64) -> c_int {
+    match guard(|| {
+        if out_len.is_null() {
+            return Err("null argument".to_string());
+        }
+        let len = with_stream(handle, |h| {
+            let stream = h.stream.clone();
+            h.runtime.block_on(stream.total_bytes()).map_err(|e| e.to_string())
+        })?;
+        unsafe {
+            *out_len = len;
+        }
+        Ok(0)
+    }) {
+        Ok(n) => n,
+        Err(e) => {
+            set_error(&e);
+            -1
+        }
+    }
+}
+
+/// Read exactly `len` bytes at `offset` into a heap buffer (free with
+/// `foc_free_bytes`). Returns byte count, or -1 on error.
+#[no_mangle]
+pub extern "C" fn foc_stream_read(
+    handle: u64,
+    offset: u64,
+    len: u64,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> c_int {
+    match guard(|| {
+        if out_ptr.is_null() || out_len.is_null() {
+            return Err("null argument".to_string());
+        }
+        let bytes = with_stream(handle, |h| {
+            let stream = h.stream.clone();
+            h.runtime
+                .block_on(stream.read_stream(offset, len as usize))
+                .map_err(|e| e.to_string())
+        })?;
+        set_out_bytes(bytes, out_ptr, out_len)
+    }) {
+        Ok(n) => n,
+        Err(e) => {
+            set_error(&e);
+            -1
+        }
+    }
+}
+
+/// Close a stream and release its window/spill handles.
+#[no_mangle]
+pub extern "C" fn foc_stream_close(handle: u64) -> c_int {
+    match guard(|| {
+        let mut g = STREAMS.lock().map_err(|_| "poisoned".to_string())?;
+        if let Some(map) = g.as_mut() {
+            map.remove(&handle);
+        }
+        Ok(0)
+    }) {
+        Ok(n) => n,
+        Err(e) => {
+            set_error(&e);
+            -1
+        }
+    }
+}
+
 /// Stop a media server and release its published sources.
 #[no_mangle]
 pub extern "C" fn foc_media_server_free(server: u64) -> c_int {
@@ -452,6 +619,16 @@ mod tests {
         let rc = foc_cache_get(99999, cid.as_ptr(), &mut ptr, &mut len);
         assert_eq!(rc, -1);
         assert!(!foc_last_error().is_null());
+    }
+
+    #[test]
+    fn stream_lifecycle_errors_cleanly() {
+        let mut len: u64 = 0;
+        assert_eq!(foc_stream_length(99999, &mut len), -1);
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        let mut out_len: usize = 0;
+        assert_eq!(foc_stream_read(99999, 0, 10, &mut ptr, &mut out_len), -1);
+        assert_eq!(foc_stream_close(99999), 0); // closing unknown stream is a no-op
     }
 
     #[test]

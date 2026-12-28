@@ -7,7 +7,6 @@ import '../access/evm.dart';
 import '../access/key_service.dart';
 import '../arkiv/arkiv_client.dart';
 import '../content/content_service.dart';
-import '../content/storage_hosts.dart';
 import '../core/errors.dart';
 import '../core/http.dart';
 import '../domain/media_item.dart';
@@ -55,7 +54,8 @@ final class Services {
       throw const HavenException(
           HavenErrorCode.nativeLibraryMissing, 'libhaven_native.so is missing from this build');
     }
-    final store = await SealedStore.open(await AppPaths.root());
+    final root = await AppPaths.root();
+    final store = await SealedStore.open(root);
     final http = Http();
     final evm = Evm(http);
     final keys = KeyService(
@@ -71,7 +71,7 @@ final class Services {
           http: http, endpoint: AppConfig.arkivEndpoint, apiKey: AppConfig.arkivApiKey)),
       membership: Membership(evm),
       keys: keys,
-      content: ContentService(StorageHosts(evm)),
+      content: ContentService('${root.path}/foc-cache'),
       evm: evm,
     );
     await settings.load();

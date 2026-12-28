@@ -9,16 +9,17 @@ import '../domain/media_item.dart';
 import 'audio_tag.dart';
 import 'content_worker.dart';
 import 'file_locator.dart';
-import 'storage_hosts.dart';
 import 'stream_buffer.dart';
 
 export 'stream_buffer.dart' show BufferStatus;
 
 /// Opens files through the content isolate, starting it on first use and again if it stops.
 interface class ContentService {
-  ContentService(this._hosts);
+  ContentService(this._focCacheDir);
 
-  final StorageHosts _hosts;
+  /// Folder for the native foc engine's small caches. Provider discovery
+  /// and streaming happen inside Rust; Dart names no storage host at all.
+  final String _focCacheDir;
   final _waiting = <int, Completer<Object?>>{};
   Future<SendPort>? _worker;
   int _lastId = 0;
@@ -31,13 +32,13 @@ interface class ContentService {
     }
     final file = ContentFile._(this, ++_lastId, item);
     final locator = FileLocator(
-      owner: item.owner,
       network: item.network,
-      providers: await _hosts.providers(item.network),
+      focCacheDir: _focCacheDir,
       mime: item.mime ?? 'application/octet-stream',
       isSealed: item.isSealed,
       pieceCid: item.pieceCid,
       rootCid: item.rootCid,
+      sizeBytes: item.sizeBytes,
     );
     file._needsKey = await _ask<bool>((id) => PrepareFile(id, file._file, locator));
     return file;

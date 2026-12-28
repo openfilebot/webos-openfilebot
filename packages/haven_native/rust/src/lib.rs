@@ -17,7 +17,8 @@ pub mod ffi;
 pub use foc_ffi::{
     foc_abi_version, foc_cache_free, foc_cache_get, foc_cache_get_ex, foc_cache_new, foc_free_bytes,
     foc_last_error, foc_media_publish_fee_piece, foc_media_publish_piece, foc_media_publish_piece_ex,
-    foc_media_server_free, foc_media_server_new, foc_media_withdraw,
+    foc_media_server_free, foc_media_server_new, foc_media_withdraw, foc_stream_close,
+    foc_stream_length, foc_stream_open_ipfs, foc_stream_open_piece, foc_stream_read,
 };
 
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit as BlockKeyInit};

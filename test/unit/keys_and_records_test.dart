@@ -4,7 +4,6 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/access/evm.dart';
 import 'package:haven_lgtv_openfilebot/access/key_service.dart';
-import 'package:haven_lgtv_openfilebot/content/storage_hosts.dart';
 import 'package:haven_lgtv_openfilebot/core/bytes.dart';
 import 'package:haven_lgtv_openfilebot/core/keccak.dart';
 import 'package:haven_lgtv_openfilebot/domain/gate.dart';
@@ -86,12 +85,5 @@ void main() {
       expect(Evm.decodeText('0x${word(32)}${'f' * 64}'), isNull);
     });
 
-    test('provider lists and addresses are read from raw replies', () {
-      expect(StorageHosts.decodeUintArray('0x${word(32)}${word(2)}${word(4)}${word(9)}'),
-          [BigInt.from(4), BigInt.from(9)]);
-      expect(StorageHosts.decodeUintArray('0x${word(32)}${word(5)}${word(4)}'), isEmpty);
-      final text = toHex(utf8.encode('\u0001https://pdp.example.org/\u0000http://localhost:80'));
-      expect(StorageHosts.serviceUrls('0x$text'), {'https://pdp.example.org'});
-    });
   });
 }

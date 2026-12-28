@@ -26,6 +26,13 @@ pub enum FetchError {
     Http(String),
 }
 
+#[derive(Debug, Clone)]
+pub struct RangeFetch {
+    pub bytes: Vec<u8>,
+    pub whole: bool,
+    pub total: Option<u64>,
+}
+
 pub struct RemoteStore {
     pub config: Config,
     pub stats: Arc<EndpointStats>,
@@ -206,6 +213,82 @@ impl RemoteStore {
         Err(last_err.unwrap_or_else(|| {
             FetchError::Unavailable(format!("no endpoints for {}", piece_ref.piece_cid))
         }))
+    }
+
+    /// One ranged GET against a fully-formed URL. `whole` is set when the SP
+    /// ignored `Range` and returned the complete object (200).
+    pub async fn fetch_range(
+        &self,
+        url: &str,
+        cid_for_validation: &str,
+        start: u64,
+        end_inclusive: u64,
+        expected_total: Option<u64>,
+    ) -> Result<RangeFetch, FetchError> {
+        let resp = self
+            .http
+            .get(url)
+            .header("Range", format!("bytes={start}-{end_inclusive}"))
+            .header("Accept-Encoding", "identity")
+            .send()
+            .await
+            .map_err(|e| FetchError::Http(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        let (ct, ce, cr) = (header("content-type"), header("content-encoding"), header("content-range"));
+        let cl: Option<i64> = header("content-length").and_then(|s| s.parse().ok());
+        if status == 429 {
+            self.stats.record_rate_limit(url, None);
+            return Err(FetchError::RateLimited);
+        }
+        if status >= 500 {
+            self.stats.record_transient_failure(url);
+        }
+        let parsed_range = cr.as_deref().and_then(foc_core::http_validation::parse_content_range_header);
+        let total = expected_total
+            .or_else(|| parsed_range.as_ref().and_then(|p| p.total))
+            .or_else(|| if status == 200 { cl.filter(|n| *n >= 0).map(|n| n as u64) } else { None });
+        if let Some(total) = expected_total {
+            if status == 200 && !(start == 0 && end_inclusive == total.saturating_sub(1)) {
+                self.stats.record_range_unsupported(url);
+                let bytes = resp.bytes().await.map_err(|e| FetchError::Http(e.to_string()))?.to_vec();
+                return Ok(RangeFetch { bytes, whole: true, total: Some(total) });
+            }
+            if let Some(reason) = validate_piece_range_headers(
+                status,
+                ct.as_deref(),
+                ce.as_deref(),
+                cl,
+                cr.as_deref(),
+                cid_for_validation,
+                start,
+                end_inclusive,
+                total,
+            ) {
+                return Err(FetchError::Http(reason));
+            }
+        } else {
+            // Length probe: only a 206 naming its total (or a 200) is usable.
+            if foc_core::http_validation::is_rejected_piece_content_type(ct.as_deref()) {
+                return Err(FetchError::Http("unexpected Content-Type".into()));
+            }
+            if status != 206 && status != 200 {
+                return Err(FetchError::Http(format!("probe got status {status}")));
+            }
+            if status == 206 {
+                let p = parsed_range.ok_or_else(|| FetchError::Http("probe missing Content-Range".into()))?;
+                if p.start != start || p.end_inclusive != end_inclusive {
+                    return Err(FetchError::Http("probe Content-Range mismatch".into()));
+                }
+            }
+        }
+        if status == 206 {
+            self.stats.record_range_supported(url);
+        }
+        let started = std::time::Instant::now();
+        let bytes = resp.bytes().await.map_err(|e| FetchError::Http(e.to_string()))?.to_vec();
+        self.stats.record_range_success(url, bytes.len() as u64, started.elapsed().as_millis() as i64);
+        Ok(RangeFetch { bytes, whole: status == 200, total })
     }
 
     async fn fetch_single_stream(

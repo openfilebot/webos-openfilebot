@@ -13,6 +13,7 @@ screen in the house — for LG TVs with webOS 26 or later.
 - **Built for the remote.** Arrows, OK and Back, equally at home with the Magic Remote's pointer.
   Every target is sized for three metres, and the app respects the TV's reduced-motion setting.
 - **Private by design.** No accounts, no adverts, no analytics. What you play never leaves the TV.
+- **Streamed, not stored.** Files come straight from Filecoin storage providers through the native foc engine, several at once — never through a CDN, and large files are never written to the TV's flash. Only a small cache of already-fetched blocks (at most 64 MB) may spill to disk while you watch.
 
 ## Before the first build
 
@@ -77,6 +78,6 @@ Without the native library, the decryption tests are skipped and the rest still 
 | `lib/ui` | Colours, lettering, symbols, buttons, and every word the app says (`copy.dart`) |
 | `lib/remote` | Keys, Back, pointer, wheel, held arrows |
 | `lib/state` | Library, membership, wallet, opening, settings |
-| `lib/content` | Finding, fetching, decrypting and serving files, in their own isolate |
+| `lib/content` | Streaming (natively, from several storage providers at once), decrypting and serving files, in their own isolate |
 | `lib/arkiv`, `access`, `ic`, `wallet` | The public index, membership, the key service, WalletConnect |
 | `packages/haven_native` | Rust for keys and ciphers, and the optional PDF binding |

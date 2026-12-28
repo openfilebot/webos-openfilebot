@@ -11,6 +11,7 @@ pub mod routing;
 pub mod scheduler;
 pub mod stats;
 pub mod store;
+pub mod stream;
 
 use config::{Config, PieceRef, SpaceInfo, StoragePolicy};
 use registry::FilecoinRegistry;
@@ -49,6 +50,26 @@ impl FocCache {
         Ok(Self { config, stats, registry, scheduler, remote, disk, arena })
     }
 
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+    pub fn remote(&self) -> &RemoteStore {
+        &self.remote
+    }
+    /// Ranked serving SP base URLs for a piece (explicit, else on-chain probe).
+    pub async fn candidate_urls(&self, piece_ref: &PieceRef) -> Vec<String> {
+        self.remote.candidate_urls(piece_ref).await
+    }
+    /// Every registered SP base URL (for `/ipfs/{root}` streaming, where no
+    /// piece probe exists); range fetches fail over across the list.
+    pub async fn all_provider_urls(&self, chain: config::FocChain) -> Vec<String> {
+        self.registry
+            .all_providers(chain)
+            .await
+            .into_iter()
+            .map(|p| p.service_url)
+            .collect()
+    }
     pub fn stats(&self) -> &Arc<EndpointStats> {
         &self.stats
     }

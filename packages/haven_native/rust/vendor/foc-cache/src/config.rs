@@ -145,6 +145,10 @@ pub struct Config {
     pub disk_quota_bytes: u64,
     pub auto_quota: Option<AutoQuota>,
     pub ram_arena_max_bytes: usize,
+    /// Bounded on-disk spill for streamed blocks evicted from the RAM window
+    /// (prefetch read-ahead on TVs). 0 disables spill. Sealed piece blocks
+    /// only; decrypted plaintext is never written here.
+    pub stream_disk_cache_bytes: u64,
     pub block_ttl: Duration,
     pub chunk_size: usize,
     pub connect_timeout: Duration,
@@ -185,6 +189,7 @@ impl Default for Config {
             disk_quota_bytes: 20 * 1024 * 1024 * 1024,
             auto_quota: None,
             ram_arena_max_bytes: 64 * 1024 * 1024,
+            stream_disk_cache_bytes: 32 * 1024 * 1024,
             block_ttl: Duration::from_secs(30 * 24 * 3600),
             chunk_size: 64 * 1024,
             connect_timeout: Duration::from_secs(12),
@@ -238,8 +243,10 @@ impl Config {
             storage_policy: StoragePolicy::Hybrid { max_disk_piece_bytes: 16 * 1024 * 1024 },
             disk_quota_bytes: 128 * 1024 * 1024,
             ram_arena_max_bytes: 64 * 1024 * 1024,
+            stream_disk_cache_bytes: 64 * 1024 * 1024,
             verification_mode: PieceVerificationMode::WhenPieceCidV2,
-            cdn_policy: CdnPolicy::FallbackOnly,
+            // TVs never use the metered FilBeam CDN: direct SPs only.
+            cdn_policy: CdnPolicy::Disabled,
             max_global_streams: 8,
             max_streams_per_piece: 8,
             ..Default::default()

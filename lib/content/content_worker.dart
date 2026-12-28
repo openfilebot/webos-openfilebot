@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:haven_native/foc_native.dart';
 import 'package:haven_native/haven_native.dart';
 import 'package:haven_native/pdfium.dart';
 
 import '../core/bytes.dart';
+import '../core/cid.dart';
 import '../core/errors.dart';
 import 'audio_tag.dart';
 import 'byte_source.dart';
@@ -14,8 +15,8 @@ import 'car_source.dart';
 import 'fbl_source.dart';
 import 'fee_source.dart';
 import 'file_locator.dart';
+import 'foc_source.dart';
 import 'media_server.dart';
-import 'range_fetcher.dart';
 import 'stream_buffer.dart';
 
 /// What the app asks for. Each request gets exactly one [WorkerReply].
@@ -118,11 +119,23 @@ final class _ContentWorker {
 
   final MediaServer _server;
   final _files = <int, _OpenFile>{};
-  final _http = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 12)
-    ..idleTimeout = const Duration(seconds: 30)
-    ..maxConnectionsPerHost = 4
-    ..userAgent = 'haven-lgtv/1.0';
+
+  /// One native foc cache for the worker's life (created on first use).
+  /// Created with the smart-TV profile: no FilBeam CDN, multi-SP streaming,
+  /// a bounded RAM window and a small sealed-block disk spill instead of
+  /// whole files on flash.
+  FocCache? _focCache;
+
+  FocCache _foc(String cacheDir) {
+    final existing = _focCache;
+    if (existing != null) return existing;
+    final native = FocNative.tryOpen();
+    if (native == null) {
+      throw const HavenException(HavenErrorCode.nativeLibraryMissing,
+          'This build of the native library has no foc streaming engine');
+    }
+    return _focCache = native.createCache(cacheDir, smartTv: true);
+  }
 
   Future<WorkerReply> answer(WorkerRequest request) async {
     try {
@@ -193,11 +206,22 @@ final class _ContentWorker {
 
   Future<bool> _prepare(PrepareFile request) async {
     final locator = request.locator;
-    ByteSource piece(String cid) => RangeFetcher(_http, locator.pieceUrls(cid));
+    final foc = _foc(locator.focCacheDir);
+    // Every piece — the file's own and each FBL leaf — streams from the SPs
+    // through the same native source; CAR/FBL/FEE layers sit on top of it.
+    ByteSource piece(String cid) => FocByteSource(NativePieceStream(foc.openPieceStream(
+          cid,
+          size: locator.pieceCid == cid ? (locator.sizeBytes ?? 0) : 0,
+          calibration: locator.calibration,
+        )));
     final pieceCid = locator.pieceCid;
     var source = pieceCid != null
         ? piece(pieceCid)
-        : RangeFetcher(_http, locator.rootUrls(locator.rootCid!));
+        : FocByteSource(NativePieceStream(foc.openIpfsStream(
+            locator.rootCid!,
+            raw: Cid.tryParse(locator.rootCid!)?.codec == Codec.raw,
+            calibration: locator.calibration,
+          )));
     final file = _files[request.file] = _OpenFile(source, locator.mime);
     try {
       source = file.source = await CarSource.open(source);

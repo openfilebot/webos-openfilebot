@@ -1,48 +1,35 @@
-import '../core/cid.dart';
 import '../domain/chain.dart';
-import '../domain/gate.dart';
 
 /// Where a file's bytes may be found. Plain data, so it can be sent to the content worker.
+///
+/// There is deliberately no URL list here and no CDN host: the native foc
+/// engine discovers the storage providers on-chain, probes which of them
+/// serve the piece, and streams it from several of them at once.
 final class FileLocator {
   const FileLocator({
-    required this.owner,
     required this.network,
-    required this.providers,
     required this.mime,
     required this.isSealed,
+    required this.focCacheDir,
     this.pieceCid,
     this.rootCid,
+    this.sizeBytes,
   });
 
-  final String owner;
   final StorageNetwork network;
 
-  /// Base addresses of storage providers, without a trailing slash.
-  final List<String> providers;
+  /// Folder for the native engine's small caches (registry snapshot, whole
+  /// small pieces, and the bounded sealed-block streaming spill). Large
+  /// content is streamed and never stored here.
+  final String focCacheDir;
   final String mime;
   final bool isSealed;
   final String? pieceCid;
   final String? rootCid;
 
-  static const _gateway = 'https://ipfs.io';
+  /// Declared size when the index knows it; the native engine otherwise
+  /// learns the length from the piece CID or a ranged probe.
+  final int? sizeBytes;
 
-  /// FilBeam first: it is a cache in front of the providers, addressed by who published the piece.
-  List<Uri> pieceUrls(String piece) {
-    final zone = switch (network) {
-      StorageNetwork.mainnet => 'filbeam.io',
-      StorageNetwork.calibration => 'calibration.filbeam.io',
-    };
-    return [
-      if (isEvmAddress(owner)) Uri.parse('https://$owner.$zone/$piece'),
-      for (final provider in providers) Uri.parse('$provider/piece/$piece'),
-    ];
-  }
-
-  /// A raw root is the file itself. Any other root is a tree, which the gateway puts together.
-  List<Uri> rootUrls(String root) {
-    final query = Cid.tryParse(root)?.codec == Codec.raw ? '?format=raw' : '';
-    return [
-      for (final host in [_gateway, ...providers]) Uri.parse('$host/ipfs/$root$query'),
-    ];
-  }
+  bool get calibration => network == StorageNetwork.calibration;
 }

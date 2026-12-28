@@ -1,14 +1,14 @@
 /// Dart side of the foc-local-first-rs C ABI (`foc_*` symbols inside
 /// `libhaven_native.so`, vendored via `rust/vendor/`).
 ///
-/// This library is optional by design: when the native library predates the
-/// foc engine, [FocNative.tryOpen] returns null and the Dart Mode A pipeline
-/// (`ByteSource` + Dart `FeeSource` + Dart `MediaServer`) keeps working
-/// unchanged. Mode B (native retrieval + loopback media server) is available
-/// only when [FocNative.tryOpen] succeeds.
+/// This is the TV's only content transport: direct multi-SP streaming from
+/// Rust (no FilBeam CDN, no Dart HTTP fetching of media). When the native
+/// library predates the foc engine, [FocNative.tryOpen] returns null and
+/// callers must fail closed rather than fall back to a CDN.
 ///
-/// All calls are synchronous FFI. Retrieval calls block until the transfer
-/// finishes, so callers should run them from a background isolate.
+/// All calls are synchronous FFI. A stream read blocks only until the blocks
+/// covering that read arrive, so callers should run them from a background
+/// isolate (the content worker does).
 library;
 
 import 'dart:ffi';
@@ -38,6 +38,22 @@ typedef _PublishFeeDart = int Function(int, int, Pointer<Utf8>, Pointer<Utf8>,
     Pointer<Uint8>, Pointer<Pointer<Uint8>>, Pointer<Size>);
 typedef _WithdrawC = Int32 Function(Uint64, Int64);
 typedef _WithdrawDart = int Function(int, int);
+typedef _StreamOpenPieceC = Uint64 Function(
+    Uint64, Pointer<Utf8>, Uint64, Uint32, Pointer<Utf8>);
+typedef _StreamOpenPieceDart = int Function(
+    int, Pointer<Utf8>, int, int, Pointer<Utf8>);
+typedef _StreamOpenIpfsC = Uint64 Function(
+    Uint64, Pointer<Utf8>, Int32, Uint32, Pointer<Utf8>);
+typedef _StreamOpenIpfsDart = int Function(
+    int, Pointer<Utf8>, int, int, Pointer<Utf8>);
+typedef _StreamLengthC = Int32 Function(Uint64, Pointer<Uint64>);
+typedef _StreamLengthDart = int Function(int, Pointer<Uint64>);
+typedef _StreamReadC = Int32 Function(
+    Uint64, Uint64, Uint64, Pointer<Pointer<Uint8>>, Pointer<Size>);
+typedef _StreamReadDart = int Function(
+    int, int, int, Pointer<Pointer<Uint8>>, Pointer<Size>);
+typedef _StreamCloseC = Int32 Function(Uint64);
+typedef _StreamCloseDart = int Function(int);
 
 final class FocNative {
   FocNative._(DynamicLibrary lib)
@@ -55,6 +71,16 @@ final class FocNative {
             'foc_media_publish_fee_piece'),
         _withdraw =
             lib.lookupFunction<_WithdrawC, _WithdrawDart>('foc_media_withdraw'),
+        _streamOpenPiece = lib.lookupFunction<_StreamOpenPieceC,
+            _StreamOpenPieceDart>('foc_stream_open_piece'),
+        _streamOpenIpfs = lib.lookupFunction<_StreamOpenIpfsC,
+            _StreamOpenIpfsDart>('foc_stream_open_ipfs'),
+        _streamLength = lib
+            .lookupFunction<_StreamLengthC, _StreamLengthDart>('foc_stream_length'),
+        _streamRead =
+            lib.lookupFunction<_StreamReadC, _StreamReadDart>('foc_stream_read'),
+        _streamClose = lib
+            .lookupFunction<_StreamCloseC, _StreamCloseDart>('foc_stream_close'),
         _serverFree =
             lib.lookupFunction<_HandleC, _HandleDart>('foc_media_server_free'),
         _freeBytes = lib.lookupFunction<Void Function(Pointer<Uint8>, Size),
@@ -90,6 +116,11 @@ final class FocNative {
   final _PublishExDart _publishEx;
   final _PublishFeeDart _publishFee;
   final _WithdrawDart _withdraw;
+  final _StreamOpenPieceDart _streamOpenPiece;
+  final _StreamOpenIpfsDart _streamOpenIpfs;
+  final _StreamLengthDart _streamLength;
+  final _StreamReadDart _streamRead;
+  final _StreamCloseDart _streamClose;
   final _HandleDart _serverFree;
   final void Function(Pointer<Uint8>, int) _freeBytes;
   final Pointer<Utf8> Function() _lastError;
@@ -168,6 +199,56 @@ final class FocCache {
     }
   }
 
+  /// Opens a streaming reader for [pieceCid]: multi-SP ranged reads in a
+  /// bounded RAM window (with a small sealed-block disk spill), never a
+  /// whole-piece download and never the FilBeam CDN. Empty
+  /// [providerServiceUrls] means Rust discovers and probes SPs on-chain.
+  FocStream openPieceStream(
+    String pieceCid, {
+    int size = 0,
+    bool calibration = false,
+    List<String> providerServiceUrls = const [],
+  }) {
+    if (_closed) throw StateError('FocCache is closed');
+    final cid = pieceCid.toNativeUtf8();
+    final urls = providerServiceUrls.isEmpty
+        ? nullptr.cast<Utf8>()
+        : providerServiceUrls.join(',').toNativeUtf8();
+    try {
+      final handle =
+          _native._streamOpenPiece(_handle, cid, size, calibration ? 1 : 0, urls);
+      if (handle == 0) throw NativeFailure(_native._error);
+      return FocStream._(_native, handle);
+    } finally {
+      calloc.free(cid);
+      if (urls != nullptr) calloc.free(urls);
+    }
+  }
+
+  /// Opens a streaming reader for a clear `/ipfs/{rootCid}` object served by
+  /// the SPs (not a public gateway). [raw] requests `?format=raw`.
+  FocStream openIpfsStream(
+    String rootCid, {
+    bool raw = false,
+    bool calibration = false,
+    List<String> providerServiceUrls = const [],
+  }) {
+    if (_closed) throw StateError('FocCache is closed');
+    final cid = rootCid.toNativeUtf8();
+    final urls = providerServiceUrls.isEmpty
+        ? nullptr.cast<Utf8>()
+        : providerServiceUrls.join(',').toNativeUtf8();
+    try {
+      final handle = _native._streamOpenIpfs(
+          _handle, cid, raw ? 1 : 0, calibration ? 1 : 0, urls);
+      if (handle == 0) throw NativeFailure(_native._error);
+      return FocStream._(_native, handle);
+    } finally {
+      calloc.free(cid);
+      if (urls != nullptr) calloc.free(urls);
+    }
+  }
+
   /// Starts the Mode B loopback media server bound to this cache.
   FocMediaServer startMediaServer() {
     if (_closed) throw StateError('FocCache is closed');
@@ -180,6 +261,50 @@ final class FocCache {
     if (_closed) return;
     _closed = true;
     _native._cacheFree(_handle);
+  }
+}
+
+/// A native streaming reader. [read] returns exactly `count` bytes and only
+/// fetches the blocks covering that slice, multiplexed across SPs.
+final class FocStream {
+  FocStream._(this._native, this._handle);
+
+  final FocNative _native;
+  final int _handle;
+  bool _closed = false;
+  int? _length;
+
+  int length() {
+    if (_closed) throw StateError('FocStream is closed');
+    final cached = _length;
+    if (cached != null) return cached;
+    final out = calloc<Uint64>();
+    try {
+      _native._check(_native._streamLength(_handle, out));
+      return _length = out.value;
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  Uint8List read(int offset, int count) {
+    if (_closed) throw StateError('FocStream is closed');
+    if (count == 0) return Uint8List(0);
+    final out = calloc<Pointer<Uint8>>();
+    final outLen = calloc<Size>();
+    try {
+      _native._check(_native._streamRead(_handle, offset, count, out, outLen));
+      return _native._takeBytes(out, outLen);
+    } finally {
+      calloc.free(out);
+      calloc.free(outLen);
+    }
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _native._streamClose(_handle);
   }
 }
 

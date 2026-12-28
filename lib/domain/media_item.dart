@@ -38,7 +38,7 @@ final class MediaItem {
 
   final String id;
 
-  /// The publisher's address. Also names the FilBeam host that serves the piece.
+  /// The publisher's address.
   final String owner;
   final MediaKind kind;
   final String title;

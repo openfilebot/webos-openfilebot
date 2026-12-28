@@ -16,7 +16,7 @@ final class HttpReply {
   String get text => utf8.decode(body, allowMalformed: true);
 }
 
-/// Whole-body requests with a size limit and a deadline. Media bytes use `RangeFetcher` instead.
+/// Whole-body requests with a size limit and a deadline. Media bytes stream natively instead (see `FocByteSource`).
 final class Http {
   Http({Duration connectTimeout = const Duration(seconds: 15)})
       : _client = HttpClient()

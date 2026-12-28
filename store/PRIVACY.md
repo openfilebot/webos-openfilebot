@@ -21,7 +21,7 @@ deletes it.
 
 **Who the app contacts.** The public Arkiv index, public blockchain nodes, the Haven key service on
 the Internet Computer, the WalletConnect relay that connects your phone, and the hosts that store
-files (FilBeam, Filecoin storage providers and the ipfs.io gateway). Like any website, each can see
+files (Filecoin storage providers, contacted directly — no CDN or public gateway). Like any website, each can see
 your TV's internet address and what was asked of it. A host that sends a file knows which file that
 was. We do not run these hosts and receive nothing from them.
 
