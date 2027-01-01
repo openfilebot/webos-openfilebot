@@ -24,6 +24,7 @@ class PictureWall extends StatelessWidget {
     return CursorPane(
       cursor: cursor,
       shape: CursorShape.grid,
+      pageSize: 2,
       columns: _columns,
       autofocus: true,
       onOpen: onOpen,

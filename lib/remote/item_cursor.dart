@@ -101,6 +101,7 @@ class CursorPane extends StatefulWidget {
     super.key,
     required this.cursor,
     required this.shape,
+    required this.pageSize,
     required this.onOpen,
     required this.labelOf,
     required this.child,
@@ -112,6 +113,9 @@ class CursorPane extends StatefulWidget {
 
   final ItemCursor cursor;
   final CursorShape shape;
+
+  /// Number of rows in a wall, or selectable titles in a list or shelf.
+  final int pageSize;
   final void Function(int index) onOpen;
 
   /// What a screen reader says for an item.
@@ -149,6 +153,26 @@ class _CursorPaneState extends State<CursorPane> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final cursor = widget.cursor;
     if (cursor.isEmpty) return KeyEventResult.ignored;
+    final button = event.logicalKey;
+    if (button == LogicalKeyboardKey.home || button == LogicalKeyboardKey.end) {
+      cursor.moveTo(button == LogicalKeyboardKey.home ? 0 : cursor.count - 1);
+      return KeyEventResult.handled;
+    }
+    final page = switch (button) {
+      LogicalKeyboardKey.pageDown || LogicalKeyboardKey.channelDown => widget.pageSize,
+      LogicalKeyboardKey.pageUp || LogicalKeyboardKey.channelUp => -widget.pageSize,
+      _ => 0,
+    };
+    if (page != 0) {
+      cursor.settle();
+      if (widget.shape == CursorShape.grid) {
+        _moveRows(page);
+      } else {
+        cursor.moveBy(page);
+      }
+      // Keep focus in the collection even when the page ends at its boundary.
+      return KeyEventResult.handled;
+    }
     final key = RemoteKey.of(event);
     if (key == RemoteKey.ok) {
       // Holding OK opens once.

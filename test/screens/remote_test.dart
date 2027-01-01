@@ -226,6 +226,43 @@ void main() {
     expect(find.text('2 of 2'), findsOneWidget);
   });
 
+  testWidgets('wall paging follows the column and stops inside a partial row', (tester) async {
+    await start(tester, rows: [for (var i = 0; i < 14; i++) indexRow('Frame $i', 8)]);
+    await tester.tap(find.text(roomName(MediaKind.image)));
+    await tester.pumpAndSettle();
+    final cursor = tester.widget<CursorPane>(find.byType(CursorPane)).cursor;
+    await press(tester, right, 3);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(cursor.index, 11);
+    await press(tester, LogicalKeyboardKey.channelDown, 2);
+    expect(cursor.index, 13);
+    await press(tester, LogicalKeyboardKey.channelUp);
+    expect(cursor.index, 5);
+    await press(tester, LogicalKeyboardKey.home);
+    expect(cursor.index, 0);
+    await press(tester, LogicalKeyboardKey.end);
+    expect(cursor.index, 13);
+    await press(tester, left);
+    expect(cursor.index, 12);
+  });
+
+  testWidgets('page keys move through results without editing or opening a title', (tester) async {
+    await start(tester, rows: [for (var i = 0; i < 18; i++) indexRow('Film $i', 1)]);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF, character: 'f');
+    await tester.pumpAndSettle();
+    await press(tester, right, 6);
+    final cursor = tester.widget<CursorPane>(find.byType(CursorPane)).cursor;
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(cursor.index, 8);
+    await press(tester, LogicalKeyboardKey.pageUp, 2);
+    expect(cursor.index, 0);
+    await press(tester, down);
+    expect(cursor.index, 1);
+    expect(find.text('18 results'), findsOneWidget);
+  });
+
   testWidgets('Back fits a magnified picture before leaving the viewer', (tester) async {
     await start(tester, rows: [indexRow('Photo', 8)]);
     await press(tester, right);

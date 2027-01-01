@@ -26,6 +26,7 @@ class Shelf extends StatelessWidget {
   Widget build(BuildContext context) => CursorPane(
         cursor: cursor,
         shape: CursorShape.row,
+        pageSize: _before + 1 + _after,
         autofocus: true,
         onOpen: onOpen,
         labelOf: (index) => items[index].title,

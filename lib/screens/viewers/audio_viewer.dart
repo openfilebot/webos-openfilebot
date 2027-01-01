@@ -264,6 +264,7 @@ class _AudioViewerState extends State<AudioViewer> {
   Widget _trackList(List<AudioChapter> chapters) => CursorPane(
         cursor: _tracks,
         shape: CursorShape.column,
+        pageSize: 5,
         onOpen: (index) => _playback.seekTo(chapters[index].start),
         labelOf: (index) => chapters[index].title,
         child: ListenableBuilder(

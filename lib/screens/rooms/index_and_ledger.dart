@@ -55,6 +55,7 @@ class DocumentIndex extends StatelessWidget {
     return CursorPane(
       cursor: cursor,
       shape: CursorShape.column,
+      pageSize: 9,
       autofocus: true,
       onOpen: onOpen,
       onSideways: (direction) =>
@@ -169,6 +170,7 @@ class Ledger extends StatelessWidget {
   Widget build(BuildContext context) => CursorPane(
         cursor: cursor,
         shape: CursorShape.column,
+        pageSize: 9,
         autofocus: true,
         onOpen: onOpen,
         labelOf: (index) => '${items[index].title}. ${typeName(items[index])}',

@@ -26,6 +26,7 @@ class Bill extends StatelessWidget {
   Widget build(BuildContext context) => CursorPane(
     cursor: cursor,
     shape: CursorShape.column,
+    pageSize: _above + 1 + _below,
     autofocus: true,
     onOpen: onOpen,
     labelOf: (index) => items[index].title,

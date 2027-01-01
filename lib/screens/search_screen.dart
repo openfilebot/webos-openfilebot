@@ -224,6 +224,7 @@ class _SearchScreenState extends State<SearchScreen> {
         cursor: _cursor,
         focusNode: _resultsFocus,
         shape: CursorShape.column,
+        pageSize: 8,
         onOpen: _open,
         labelOf: (index) => '${_items[index].title}. ${roomName(_items[index].kind)}',
         child: ListenableBuilder(
