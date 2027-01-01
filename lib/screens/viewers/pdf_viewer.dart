@@ -34,6 +34,10 @@ class _PdfViewerState extends State<PdfViewer> {
   List<PdfPageSize>? _pages;
   HavenException? _error;
   int _index = 0;
+  String _digits = '';
+  Timer? _entryTimer;
+  static const _barGap = 4 * Space.unit;
+  static const _barWidth = 8.0;
 
   /// Distance from the top of the page, in canvas pixels.
   double _down = 0;
@@ -52,6 +56,7 @@ class _PdfViewerState extends State<PdfViewer> {
 
   @override
   void dispose() {
+    _entryTimer?.cancel();
     widget.file.close();
     for (final image in _drawn.values) {
       image.dispose();
@@ -79,7 +84,8 @@ class _PdfViewerState extends State<PdfViewer> {
     final shape = page.height / page.width;
     if (!_whole) return Size(_column, _column * shape);
     // The whole page, however it is shaped.
-    final width = (_height / shape).clamp(1.0, Space.width);
+    final available = Space.width - _barGap - _barWidth;
+    final width = (_height / shape).clamp(1.0, available);
     return Size(width, width * shape);
   }
 
@@ -141,12 +147,70 @@ class _PdfViewerState extends State<PdfViewer> {
   }
 
   void _toggleWhole() => setState(() {
-        _whole = !_whole;
-        _down = 0;
-      });
+    _whole = !_whole;
+    _down = 0;
+  });
+
+  void _clearEntry() {
+    _entryTimer?.cancel();
+    if (_digits.isNotEmpty && mounted) setState(() => _digits = '');
+  }
+
+  void _enterDigit(int digit) {
+    final total = _pages!.length;
+    // A fresh number replaces a complete or out-of-range entry.
+    final startOver =
+        _digits.length >= total.toString().length ||
+        (int.tryParse(_digits) ?? 0) > total ||
+        _digits == '0';
+    setState(() => _digits = startOver ? '$digit' : '$_digits$digit');
+    _entryTimer?.cancel();
+    _entryTimer = Timer(const Duration(seconds: 6), _clearEntry);
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent || _pages == null) return KeyEventResult.ignored;
+    final total = _pages!.length;
+    final digit = digitOf(event);
+    if (digit != null && total > 1) {
+      if (event is KeyDownEvent) _enterDigit(digit);
+      return KeyEventResult.handled;
+    }
+    if (_digits.isNotEmpty) {
+      if (RemoteKey.of(event) == RemoteKey.ok) {
+        final page = int.parse(_digits);
+        if (event is KeyDownEvent && page >= 1 && page <= total) {
+          _clearEntry();
+          _turn(page - 1 - _index);
+        }
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.backspace) {
+        if (event is KeyDownEvent) {
+          setState(() => _digits = _digits.substring(0, _digits.length - 1));
+        }
+        return KeyEventResult.handled;
+      }
+      // Back travels through the same PopScope for remote and system events.
+      if (RemoteKey.of(event) == RemoteKey.back) return KeyEventResult.ignored;
+      _clearEntry();
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.home:
+        _turn(-_index);
+      case LogicalKeyboardKey.end:
+        _turn(total - 1 - _index);
+      case LogicalKeyboardKey.pageUp || LogicalKeyboardKey.channelUp:
+        _turn(-1);
+      case LogicalKeyboardKey.pageDown || LogicalKeyboardKey.channelDown:
+        _turn(1);
+      default:
+        return _navigate(event);
+    }
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _navigate(KeyEvent event) {
     final step = _step * _pace.stepFor(event);
     switch (RemoteKey.of(event)) {
       case RemoteKey.up when _index == 0 && _down <= 0 && event is KeyDownEvent:
@@ -172,6 +236,16 @@ class _PdfViewerState extends State<PdfViewer> {
     final error = _error;
     if (error != null) return ViewerProblem(words: errorWords(error));
     final pages = _pages;
+    return PopScope(
+      canPop: _digits.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _clearEntry();
+      },
+      child: _reader(pages),
+    );
+  }
+
+  Widget _reader(List<PdfPageSize>? pages) {
     return ColoredBox(
       color: Palette.soot,
       child: SafeFrame(
@@ -182,8 +256,16 @@ class _PdfViewerState extends State<PdfViewer> {
                 const BackButtonLine(),
                 const SizedBox(width: 3 * Space.unit),
                 Expanded(
-                  child: Text(widget.file.item.title,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.file.item.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
+                      if (pages != null && pages.length > 1)
+                        const Text('Type a page number',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 3 * Space.unit),
                 if (pages != null) ...[
@@ -212,12 +294,42 @@ class _PdfViewerState extends State<PdfViewer> {
               focusNode: _page,
               autofocus: true,
               onKeyEvent: _onKey,
+              onFocusChange: (focused) {
+                if (!focused) _clearEntry();
+              },
               child: SizedBox(
                 height: _height,
-                child: pages == null ? const Center(child: PassingLight()) : _view(),
+                child: pages == null
+                    ? const Center(child: PassingLight())
+                    : Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          _view(),
+                          if (_digits.isNotEmpty) _preview(pages.length),
+                        ],
+                      ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(int total) {
+    final number = int.parse(_digits);
+    return Positioned(
+      bottom: 2 * Space.unit,
+      child: ColoredBox(
+        color: Palette.soot,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          child: Text(
+            number < 1 || number > total
+                ? 'Page $_digits: enter 1 to $total'
+                : 'Page $_digits    OK to go    Back to cancel',
+            style: Lettering.body,
+          ),
         ),
       ),
     );
@@ -230,6 +342,7 @@ class _PdfViewerState extends State<PdfViewer> {
       behavior: HitTestBehavior.opaque,
       onPointerSignal: (event) {
         if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+          _clearEntry();
           _scroll(event.scrollDelta.dy > 0 ? _step : -_step);
         }
       },
@@ -266,7 +379,7 @@ class _PdfViewerState extends State<PdfViewer> {
               ),
             ),
           ),
-          const SizedBox(width: 4 * Space.unit),
+          const SizedBox(width: _barGap),
           PositionBar(
             first: _index + (_lowest == 0 ? 0.0 : _down / _lowest * 0.99),
             shown: 1,
