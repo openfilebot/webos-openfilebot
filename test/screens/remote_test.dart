@@ -313,6 +313,50 @@ void main() {
     expect(find.text('18 results'), findsOneWidget);
   });
 
+  for (final portrait in [true, false]) {
+    final shape = portrait ? 'portrait' : 'panorama';
+    testWidgets('pan stays on the fitted $shape', (tester) async {
+      final services = await start(tester, rows: [
+        for (var i = 1; i <= 4; i++) indexRow('Study $i', 8),
+      ]);
+      // Synthetic 15x45 and 45x15 gradient PNGs, not network images.
+      final bytes = base64Decode(portrait
+          ? 'iVBORw0KGgoAAAANSUhEUgAAAA8AAAAtCAIAAAD+0KYgAAAAPElEQVRIx2NkYPjPQDRgYWX4RYJqtkGjmpXh9yBxyagvR3056stRXw4Fd4/6chD7kvEnAysJqkmo5RkYAEkjLacCg/aSAAAAAElFTkSuQmCC'
+          : 'iVBORw0KGgoAAAANSUhEUgAAAC0AAAAPCAIAAAD/HNHwAAAANUlEQVQ4y2P8/59hMACWt98G2gkQd7z7PtBOGHUHNne8HSTuGCzhMeqOwemO0XQ66o4h4A4AQlYcujfBenEAAAAASUVORK5CYII=');
+      (services.content as FakeContent).document = String.fromCharCodes(bytes);
+      await press(tester, right);
+      await press(tester, ok);
+      await press(tester, ok);
+      final picture = find.byType(RawImage);
+      for (var i = 0; i < 20; i++) {
+        if (picture.evaluate().isNotEmpty && tester.widget<RawImage>(picture).image != null) break;
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(tester.widget<RawImage>(picture).image, isNotNull);
+      await press(tester, ok);
+      await press(tester, right, 7);
+      await press(tester, down, 5);
+      final center = tester.getCenter(picture);
+      // Portrait at 2x is still narrower than the TV. The panorama at 2x
+      // is only 200 pixels taller, so it has 100 pixels of vertical travel.
+      expect(center.dx, closeTo(portrait ? 960 : 0, 1));
+      expect(center.dy, closeTo(portrait ? 0 : 440, 1));
+      await press(tester, LogicalKeyboardKey.channelDown);
+      expect(find.text('2 of 4'), findsOneWidget);
+      expect(find.textContaining('Back to fit'), findsNothing);
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(find.text('4 of 4'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.channelUp);
+      expect(find.text('3 of 4'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.home);
+      await press(tester, LogicalKeyboardKey.pageUp);
+      expect(find.text('1 of 4'), findsOneWidget);
+      await press(tester, back);
+    });
+  }
+
   testWidgets('Back fits a magnified picture before leaving the viewer', (tester) async {
     await start(tester, rows: [indexRow('Photo', 8)]);
     await press(tester, right);

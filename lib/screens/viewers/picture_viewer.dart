@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderImage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -46,6 +47,7 @@ class _PictureViewerState extends State<PictureViewer> {
   final _pace = HoldPace();
   Timer? _hiding;
   bool _captioned = true;
+  final _raster = GlobalKey();
   double _zoom = 1;
   Offset _shift = Offset.zero;
 
@@ -171,15 +173,37 @@ class _PictureViewerState extends State<PictureViewer> {
 
   void _move(Offset by) => setState(() => _shift = _within(_shift + by));
 
-  /// Never further than the edge of the picture's frame.
+  /// The frame includes letterboxing. Only pan where the enlarged image
+  /// actually extends past the TV edge, using the already decoded pixels.
   Offset _within(Offset shift) {
-    final across = Stage.size.width * (_zoom - 1) / 2;
-    final down = Stage.size.height * (_zoom - 1) / 2;
+    const stage = Stage.size;
+    var fitted = stage;
+    if (_item.mime != 'image/svg+xml') {
+      final render = _raster.currentContext?.findRenderObject();
+      final image = render is RenderImage ? render.image : null;
+      if (image == null) return Offset.zero;
+      final size = Size(image.width.toDouble(), image.height.toDouble());
+      fitted = applyBoxFit(BoxFit.contain, size, stage).destination;
+    }
+    final across = ((fitted.width * _zoom - stage.width) / 2).clamp(0.0, double.infinity);
+    final down = ((fitted.height * _zoom - stage.height) / 2).clamp(0.0, double.infinity);
     return Offset(shift.dx.clamp(-across, across), shift.dy.clamp(-down, down));
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    // Keep arrows available for panning. Dedicated page keys still browse.
+    final turn = switch (event.logicalKey) {
+      LogicalKeyboardKey.channelDown || LogicalKeyboardKey.pageDown => 1,
+      LogicalKeyboardKey.channelUp || LogicalKeyboardKey.pageUp => -1,
+      LogicalKeyboardKey.home => -_index,
+      LogicalKeyboardKey.end => _items.length - 1 - _index,
+      _ => null,
+    };
+    if (turn != null) {
+      if (turn != 0) _turn(turn);
+      return KeyEventResult.handled;
+    }
     final key = RemoteKey.of(event);
     if (_zoom > 1) {
       final step = _step * _pace.stepFor(event);
@@ -266,7 +290,11 @@ class _PictureViewerState extends State<PictureViewer> {
                             ..setEntry(1, 1, _zoom)
                             ..setEntry(0, 3, _shift.dx)
                             ..setEntry(1, 3, _shift.dy),
-                          child: _Picture(bytes: bytes, isSvg: _item.mime == 'image/svg+xml'),
+                          child: _Picture(
+                            bytes: bytes,
+                            rasterKey: _raster,
+                            isSvg: _item.mime == 'image/svg+xml',
+                          ),
                         ),
                       ),
                     if (_captioned) _bar(),
@@ -344,7 +372,9 @@ class _Problem extends StatelessWidget {
 }
 
 class _Picture extends StatelessWidget {
-  const _Picture({required this.bytes, required this.isSvg});
+  const _Picture({required this.bytes, required this.isSvg, required this.rasterKey});
+
+  final Key rasterKey;
 
   final Uint8List bytes;
   final bool isSvg;
@@ -356,6 +386,7 @@ class _Picture extends StatelessWidget {
           fit: BoxFit.contain, placeholderBuilder: (_) => const Center(child: PassingLight()));
     }
     return Image(
+      key: rasterKey,
       // Enough for a 4K panel. A camera original decoded in full could use a quarter of the
       // TV's memory.
       image: ResizeImage(MemoryImage(bytes),
