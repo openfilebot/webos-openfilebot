@@ -59,6 +59,7 @@ class PictureWall extends StatelessWidget {
       index: index,
       child: _Frame(
         item: items[index],
+        index: index,
         lit: CursorFocus.of(context).focused && cursor.lit == index,
         pressed: cursor.isPressed,
       ),
@@ -67,9 +68,10 @@ class PictureWall extends StatelessWidget {
 }
 
 class _Frame extends StatelessWidget {
-  const _Frame({required this.item, required this.lit, required this.pressed});
+  const _Frame({required this.item, required this.index, required this.lit, required this.pressed});
 
   final MediaItem item;
+  final int index;
   final bool lit;
   final bool pressed;
 
@@ -84,19 +86,33 @@ class _Frame extends StatelessWidget {
           child: AnimatedContainer(
             duration: Motion.of(context, Motion.selection),
             width: double.infinity,
-            color: Palette.stone.night,
+            decoration: BoxDecoration(
+              color: Palette.stone.night,
+              borderRadius: Space.controlCorners,
+            ),
             foregroundDecoration: BoxDecoration(
+              borderRadius: Space.controlCorners,
               border: Border.all(
-                width: lit && pressed ? 20 : 12,
-                color: lit ? Palette.glow : Palette.dust.withValues(alpha: 0.3),
+                width: lit && pressed ? 12 : 6,
+                color: lit ? Palette.glow : const Color(0x00000000),
               ),
             ),
-            padding: EdgeInsets.all(picture == null ? 3 * Space.unit : 12),
+            padding: const EdgeInsets.all(Space.unit),
             child: picture == null
-                ? Text(item.title,
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis,
-                    style: Lettering.body.copyWith(height: 1.25))
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: 108, child: CustomPaint(painter: _Ridge(index))),
+                      const SizedBox(height: Space.unit),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Space.unit),
+                        child: Text(item.title,
+                            maxLines: 5,
+                            overflow: TextOverflow.ellipsis,
+                            style: Lettering.body.copyWith(fontSize: 32, height: 1.15)),
+                      ),
+                    ],
+                  )
                 : RawImage(image: picture, fit: BoxFit.contain),
           ),
         ),
@@ -113,4 +129,50 @@ class _Frame extends StatelessWidget {
       ],
     );
   }
+}
+
+/// One continuous paper landscape across the row, not a thumbnail of the file.
+class _Ridge extends CustomPainter {
+  const _Ridge(this.index);
+  final int index;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint();
+    final dusk = (index ~/ PictureWall._columns).isOdd;
+    final column = index % PictureWall._columns;
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)));
+    canvas.scale(size.width / 360, size.height / 108);
+    canvas.translate(-360.0 * column, 0);
+    if (dusk) {
+      canvas.translate(1440, 0);
+      canvas.scale(-1, 1);
+    }
+    canvas.drawColor(Color(dusk ? 0xfff2b48e : 0xff82c4cb), BlendMode.srcOver);
+    canvas.drawCircle(const Offset(104, 52), 36, ink..color = const Color(0xffffedbc));
+    void layer(int colour, List<double> points) {
+      final path = Path()..moveTo(0, 108);
+      for (var i = 0; i < points.length; i += 2) {
+        path.lineTo(points[i], points[i + 1]);
+      }
+      canvas.drawPath(path..lineTo(1440, 108)..close(), ink..color = Color(colour));
+    }
+    layer(dusk ? 0xffab6674 : 0xff46869b, const [
+      0, 44, 160, 90, 302, 32, 420, 75, 550, 14, 690, 80, 818, 38,
+      950, 86, 1130, 36, 1210, 64, 1310, 12, 1440, 72,
+    ]);
+    layer(dusk ? 0xff593e5a : 0xff20516a, const [
+      0, 80, 74, 61, 231, 101, 415, 55, 670, 95, 850, 70, 970, 25,
+      1130, 90, 1240, 52, 1440, 88,
+    ]);
+    layer(0xff103044, const [
+      0, 74, 180, 99, 323, 77, 462, 104, 632, 66, 815, 98, 972, 74,
+      1100, 102, 1270, 87, 1440, 48,
+    ]);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Ridge oldDelegate) => index != oldDelegate.index;
 }

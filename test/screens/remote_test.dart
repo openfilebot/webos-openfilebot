@@ -313,6 +313,33 @@ void main() {
     expect(find.text('18 results'), findsOneWidget);
   });
 
+  testWidgets('picture browsing uses only previews already in memory', (tester) async {
+    final services = await start(tester);
+    await press(tester, right);
+    await press(tester, ok);
+    await press(tester, down);
+    expect(find.text('5 of 7'), findsOneWidget);
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(pointer.removePointer);
+    await pointer.addPointer(location: const Offset(4, 4));
+    await pointer.moveTo(tester.getCenter(find.text('Photo 2')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNothing);
+    final id = services.library.room(MediaKind.image).first.id;
+    final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAC0AAAAPCAIAAAD/HNHwAAAANUlEQVQ4y2P8/59hMACWt98G2gkQd7z7PtBOGHUHNne8HSTuGCzhMeqOwemO0XQ66o4h4A4AQlYcujfBenEAAAAASUVORK5CYII=');
+    await tester.runAsync(() => services.pictures.add(id, bytes));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(find.byType(RawImage)).fit, BoxFit.contain);
+    services.pictures.forgetAll();
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNothing);
+    expect(find.text('Photo 1'), findsOneWidget);
+    expect((services.content as FakeContent).opened, isEmpty);
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
+
   for (final portrait in [true, false]) {
     final shape = portrait ? 'portrait' : 'panorama';
     testWidgets('pan stays on the fitted $shape', (tester) async {
