@@ -56,12 +56,12 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _services.library.addListener(_find);
+    _services.library.addListener(_refresh);
   }
 
   @override
   void dispose() {
-    _services.library.removeListener(_find);
+    _services.library.removeListener(_refresh);
     _cursor.dispose();
     super.dispose();
   }
@@ -80,13 +80,18 @@ class _SearchScreenState extends State<SearchScreen> {
     _find();
   }
 
-  void _find() {
+  void _refresh() => _find(keepSelection: true);
+
+  void _find({bool keepSelection = false}) {
+    final selected = keepSelection && _items.isNotEmpty ? _items[_cursor.index].id : null;
     final found = groupByRoom(search(_services.library.items, _query));
     setState(() {
       _items = found.items;
       _rows = found.rows;
     });
-    _cursor.resize(_items.length, index: 0);
+    final next = selected == null ? 0 : _items.indexWhere((item) => item.id == selected);
+    // If the title disappeared, stay at the nearest available position.
+    _cursor.resize(_items.length, index: next < 0 ? null : next);
   }
 
   /// A keyboard connected to the TV types straight into the query.
@@ -125,6 +130,22 @@ class _SearchScreenState extends State<SearchScreen> {
                     const BackButtonLine(),
                     const SizedBox(width: 3 * Space.unit),
                     Expanded(child: _QueryLine(_query)),
+                    if (_items.isNotEmpty) ...[
+                      const SizedBox(width: 3 * Space.unit),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _services.library.isLoading
+                              ? 'Updating…'
+                              : _services.library.error != null
+                                  ? 'Showing previous results'
+                                  : _items.length == 1
+                                      ? '1 result'
+                                      : '${_items.length} results',
+                          style: Lettering.body,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 4 * Space.unit),
@@ -147,15 +168,26 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       );
 
+  String _message() {
+    final library = _services.library;
+    if (library.isLoading) return 'Loading the library… You can keep typing.';
+    final error = library.error;
+    if (error != null) {
+      return '${errorWords(error).heading}. Go back and choose Refresh to try again.';
+    }
+    if (!library.hasLoaded) return 'Go back and choose Refresh to load the library.';
+    if (library.items.isEmpty) return 'The library is empty. There are no titles to search yet.';
+    if (_query.trim().isEmpty) {
+      return 'Choose letters to find something by its title or maker. Every room is searched.';
+    }
+    return 'Nothing found for “${_query.trim()}”. Try fewer letters, or another spelling.';
+  }
+
   Widget _nothing() => Padding(
         padding: const EdgeInsets.only(top: 2 * Space.unit),
         child: Semantics(
           liveRegion: true,
-          child: Text(
-              _query.trim().isEmpty
-                  ? 'Choose letters to find something by its title or maker. Every room is searched.'
-                  : 'Nothing found for “${_query.trim()}”. Try fewer letters, or another spelling.',
-              style: Lettering.body),
+          child: Text(_message(), style: Lettering.body),
         ),
       );
 

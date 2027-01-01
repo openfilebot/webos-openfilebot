@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/app/haven_app.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
+import 'package:haven_lgtv_openfilebot/remote/item_cursor.dart';
 import 'package:haven_lgtv_openfilebot/screens/pin_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/plan_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/room_screen.dart';
@@ -216,6 +217,39 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('Song'), findsOneWidget);
+  });
+
+  testWidgets('search follows the chosen title across refresh, but not a new query', (tester) async {
+    final rows = [indexRow('Film B', 1), indexRow('Film C', 1)];
+    final services = await start(tester, rows: rows);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF, character: 'f');
+    await tester.pumpAndSettle();
+    expect(find.text('2 results'), findsOneWidget);
+    await press(tester, right, 6);
+    await press(tester, down);
+    CursorPane pane() => tester.widget<CursorPane>(find.byType(CursorPane));
+    expect(pane().cursor.index, 1);
+    final chosen = pane().labelOf(1);
+    rows.insert(0, indexRow('Film A', 1));
+    await services.library.load(fresh: true);
+    await tester.pumpAndSettle();
+    expect(find.text('3 results'), findsOneWidget);
+    expect(pane().labelOf(pane().cursor.index), chosen);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyI, character: 'i');
+    await tester.pumpAndSettle();
+    expect(pane().cursor.index, 0);
+  });
+
+  testWidgets('search distinguishes an empty library from a miss', (tester) async {
+    await start(tester, rows: []);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The library is empty'), findsOneWidget);
+    expect(find.textContaining('Nothing found'), findsNothing);
   });
 
   testWidgets('a PIN covers everything until it is entered', (tester) async {
