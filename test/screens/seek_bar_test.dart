@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/time_line.dart';
@@ -33,6 +34,60 @@ void main() {
       ),
     ),
   );
+
+  testWidgets('timeline jumps by tenths only when focused and ignores repeats', (tester) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    Widget timeline(Duration length) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: SizedBox(
+          width: 600,
+          child: SeekShortcuts(
+            length: length,
+            onSeek: seeks.add,
+            child: Selectable(
+              label: 'Time',
+              focusNode: focus,
+              onPressed: () => toggles++,
+              builder: (_, light) => SeekBar(
+                length: length,
+                target: null,
+                onSeek: seeks.add,
+                showHint: light != Light.off,
+                painter: _Track(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(timeline(const Duration(hours: 2)));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+    expect(seeks, isEmpty);
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0–90%'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.digit5);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.digit5);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.digit5);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpad9);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    expect(seeks, [
+      const Duration(hours: 1),
+      const Duration(minutes: 108),
+      Duration.zero,
+      const Duration(seconds: 7198),
+    ]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(toggles, 1);
+    await tester.pumpWidget(timeline(Duration.zero));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    expect(seeks, hasLength(4));
+    expect(find.textContaining('0–90%'), findsNothing);
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('hover previews locally, exit clears, click seeks without pausing', (tester) async {
     await tester.pumpWidget(bar());

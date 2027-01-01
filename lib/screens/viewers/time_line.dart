@@ -59,20 +59,25 @@ class _TimeLineState extends State<TimeLine> {
           ),
         ),
         Expanded(
-          child: Selectable(
-            label: 'Time, ${clock(playback.position)} of ${clock(playback.length)}',
-            focusNode: widget.focusNode,
-            onKey: _onKey,
-            onPressed: playback.toggle,
-            builder: (context, light) => SeekBar(
-              length: playback.length,
-              target: playback.seekTarget,
-              onSeek: playback.seekTo,
-              painter: _LinePainter(
-                playback.progress,
-                playback.buffered,
-                widget.marks,
-                light != Light.off,
+          child: SeekShortcuts(
+            length: playback.length,
+            onSeek: playback.seekTo,
+            child: Selectable(
+              label: 'Time, ${clock(playback.position)} of ${clock(playback.length)}',
+              focusNode: widget.focusNode,
+              onKey: _onKey,
+              onPressed: playback.toggle,
+              builder: (context, light) => SeekBar(
+                length: playback.length,
+                target: playback.seekTarget,
+                showHint: light != Light.off,
+                onSeek: playback.seekTo,
+                painter: _LinePainter(
+                  playback.progress,
+                  playback.buffered,
+                  widget.marks,
+                  light != Light.off,
+                ),
               ),
             ),
           ),
@@ -93,6 +98,41 @@ class _TimeLineState extends State<TimeLine> {
   }
 }
 
+/// Only the focused timeline owns these keys, not the whole viewer.
+class SeekShortcuts extends StatelessWidget {
+  const SeekShortcuts({super.key, required this.length, required this.onSeek, required this.child});
+
+  final Duration length;
+  final ValueChanged<Duration> onSeek;
+  final Widget child;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent || length <= Duration.zero) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final tenth = switch (event.logicalKey) {
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => 10,
+      _ => digitOf(event),
+    };
+    if (tenth == null) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      onSeek(Playback.destinationFor(length * (tenth / 10), length));
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: child,
+      );
+}
+
 /// Preview locally. Moving the Magic Remote must not request ranges from storage.
 class SeekBar extends StatefulWidget {
   const SeekBar({
@@ -101,12 +141,14 @@ class SeekBar extends StatefulWidget {
     required this.target,
     required this.onSeek,
     required this.painter,
+    this.showHint = false,
   });
 
   final Duration length;
   final Duration? target;
   final ValueChanged<Duration> onSeek;
   final CustomPainter painter;
+  final bool showHint;
 
   @override
   State<SeekBar> createState() => _SeekBarState();
@@ -166,6 +208,18 @@ class _SeekBarState extends State<SeekBar> {
                 fit: StackFit.expand,
                 children: [
                   CustomPaint(painter: widget.painter),
+                  if (preview == null && widget.showHint && widget.length > Duration.zero)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 32,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Left / Right: 10 seconds     0–9: jump to 0–90%',
+                            style: Lettering.small.copyWith(color: Palette.chalk)),
+                      ),
+                    ),
                   if (preview != null) ...[
                     Positioned(
                       left: (x - labelWidth / 2).clamp(0.0, width - labelWidth),
