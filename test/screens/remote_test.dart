@@ -118,6 +118,33 @@ void main() {
     expect(find.byType(PlanScreen), findsOneWidget);
   });
 
+  testWidgets('short audio shelves stay centred and preview hovered spines horizontally', (tester) async {
+    const long = 'Beneath the sky: a long recording from the northern coast, part two';
+    await start(tester, rows: [indexRow('A song', 4), indexRow(long, 4)]);
+    await tester.tap(find.text('Audio'));
+    await tester.pumpAndSettle();
+    Finder card(String title) => find.ancestor(of: find.text(title), matching: find.byType(CursorItem));
+    final first = card('A song');
+    final second = find.text(long);
+    expect(tester.getCenter(first).dx, closeTo(Stage.size.width / 2, 1));
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(pointer.removePointer);
+    await pointer.addPointer(location: const Offset(4, 4));
+    await pointer.moveTo(tester.getCenter(second));
+    await tester.pumpAndSettle();
+    expect(second, findsNWidgets(2));
+    expect(tester.getSize(second.last).width, greaterThan(tester.getSize(second.last).height));
+    await pointer.moveTo(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(second, findsOneWidget);
+    await press(tester, right);
+    expect(tester.getCenter(card(long)).dx, closeTo(Stage.size.width / 2, 1));
+    await press(tester, left);
+    expect(tester.getCenter(first).dx, closeTo(Stage.size.width / 2, 1));
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
+
   testWidgets('bookmarks follow selection and respect the saved places setting', (tester) async {
     final services = await start(tester);
     for (final kind in [MediaKind.video, MediaKind.audio]) {
