@@ -62,10 +62,9 @@ final class Deposit extends ChangeNotifier {
   Deposit({
     required this.community,
     required this.owner,
-    required Evm evm,
-    required Membership membership,
-  })  : _evm = evm,
-        _membership = membership;
+    required this._evm,
+    required this._membership,
+  });
 
   /// Looks again, slowly, when the network keeps failing.
   static const _waits = [

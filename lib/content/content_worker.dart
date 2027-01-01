@@ -12,7 +12,6 @@ import '../core/errors.dart';
 import 'audio_tag.dart';
 import 'byte_source.dart';
 import 'file_locator.dart';
-import 'stream_buffer.dart' show BufferStatus;
 
 /// What the app asks for. Each request gets exactly one [WorkerReply].
 sealed class WorkerRequest {

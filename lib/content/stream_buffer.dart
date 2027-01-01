@@ -356,7 +356,7 @@ final class StreamBuffer implements ByteSource {
             if (milestone != _lastLoggedMilestone) {
               _lastLoggedMilestone = milestone;
               unawaited(DebugLog.line(
-                  'prefetch frontier=${_frontier} cursor=$cursorPage ready=${_ready.length}'));
+                  'prefetch frontier=$_frontier cursor=$cursorPage ready=${_ready.length}'));
             }
           }
         }

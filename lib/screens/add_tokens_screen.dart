@@ -360,7 +360,7 @@ class _DepositViewState extends State<_DepositView> {
           style: Lettering.body.copyWith(fontFeatures: Lettering.steady),
         ),
         const SizedBox(height: 2 * Space.unit),
-        Text('Token', style: Lettering.small),
+        const Text('Token', style: Lettering.small),
         const SizedBox(height: 4),
         Text(
           '${gate.contract.substring(0, 20)}\n${gate.contract.substring(20)}',
@@ -391,7 +391,7 @@ class _Arrived extends StatelessWidget {
       children: [
         const BackButtonLine(),
         const Spacer(),
-        Text('You’re in', style: Lettering.title),
+        const Text('You’re in', style: Lettering.title),
         const SizedBox(height: 2 * Space.unit),
         SizedBox(
           width: 1400,
