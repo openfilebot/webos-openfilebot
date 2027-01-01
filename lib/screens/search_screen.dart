@@ -47,6 +47,8 @@ class _SearchScreenState extends State<SearchScreen> {
   late final _services = ServicesScope.of(context);
   final _cursor = ItemCursor();
   final _refreshFocus = FocusNode(debugLabel: 'Refresh search');
+  final _padFocus = FocusNode(debugLabel: 'Search letters');
+  FocusNode? _returnKey;
   final _resultsFocus = FocusNode(debugLabel: 'Search results');
   String _query = '';
   List<MediaItem> _items = const [];
@@ -65,6 +67,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _services.library.removeListener(_refresh);
     _refreshFocus.dispose();
+    _padFocus.dispose();
     _resultsFocus.dispose();
     _cursor.dispose();
     super.dispose();
@@ -115,6 +118,22 @@ class _SearchScreenState extends State<SearchScreen> {
   /// A keyboard connected to the TV types straight into the query.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.tab && _items.isNotEmpty) {
+      final keyboard = HardwareKeyboard.instance;
+      if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) {
+        return KeyEventResult.ignored;
+      }
+      if (!keyboard.isShiftPressed && _padFocus.hasFocus) {
+        _returnKey = FocusManager.instance.primaryFocus;
+        _resultsFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+      final previous = _returnKey;
+      if (keyboard.isShiftPressed && _resultsFocus.hasFocus && previous != null && previous.context != null) {
+        previous.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
     if (event.logicalKey == LogicalKeyboardKey.backspace) {
       _erase();
       return KeyEventResult.handled;
@@ -182,10 +201,15 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Pad(onType: _type, onErase: _erase, onClear: () {
-                        _query = '';
-                        _find();
-                      }),
+                      Focus(
+                        focusNode: _padFocus,
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        child: _Pad(onType: _type, onErase: _erase, onClear: () {
+                          _query = '';
+                          _find();
+                        }),
+                      ),
                       const SizedBox(width: 6 * Space.unit),
                       Expanded(child: _items.isEmpty ? _nothing() : _results()),
                     ],

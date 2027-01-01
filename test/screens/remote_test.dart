@@ -354,6 +354,43 @@ void main() {
     expect(find.text('Song'), findsOneWidget);
   });
 
+  testWidgets('a miss while browsing keeps the pad ready to correct the query', (tester) async {
+    await start(tester, rows: [indexRow('Film', 1)]);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF, character: 'f');
+    await tester.pumpAndSettle();
+    await press(tester, right, 6);
+    expect(tester.widget<CursorPane>(find.byType(CursorPane)).focusNode!.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing found'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.backspace);
+    expect(find.text('Film'), findsOneWidget);
+    // Continue from F at the right edge of the pad, not a reset to A.
+    await press(tester, right);
+    expect(tester.widget<CursorPane>(find.byType(CursorPane)).focusNode!.hasFocus, isTrue);
+  });
+
+  testWidgets('Tab skips the letter grid in either direction without opening a title', (tester) async {
+    await start(tester, rows: [indexRow('Film A', 1), indexRow('Film B', 1)]);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF, character: 'f');
+    await tester.pumpAndSettle();
+    final pane = tester.widget<CursorPane>(find.byType(CursorPane));
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(pane.focusNode!.hasFocus, isTrue);
+    await press(tester, down);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await press(tester, LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(pane.focusNode!.hasFocus, isFalse);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(pane.focusNode!.hasFocus, isTrue);
+    expect(pane.cursor.index, 1);
+  });
+
   testWidgets('search follows the chosen title across refresh, but not a new query', (tester) async {
     final rows = [indexRow('Film B', 1), indexRow('Film C', 1)];
     final services = await start(tester, rows: rows);
