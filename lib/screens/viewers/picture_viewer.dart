@@ -159,10 +159,15 @@ class _PictureViewerState extends State<PictureViewer> {
     _arrived();
   }
 
-  void _nextZoom() => setState(() {
-        _zoom = _zooms[(_zooms.indexOf(_zoom) + 1) % _zooms.length];
-        _shift = _within(_zoom == 1 ? Offset.zero : _shift);
-      });
+  void _nextZoom() => _setZoom(_zooms[(_zooms.indexOf(_zoom) + 1) % _zooms.length]);
+
+  void _setZoom(double zoom) {
+    setState(() {
+      _zoom = zoom;
+      _shift = _within(_zoom == 1 ? Offset.zero : _shift);
+    });
+    _caption();
+  }
 
   void _move(Offset by) => setState(() => _shift = _within(_shift + by));
 
@@ -214,7 +219,15 @@ class _PictureViewerState extends State<PictureViewer> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
+  Widget build(BuildContext context) => PopScope(
+        canPop: _zoom == 1,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _zoom > 1) _setZoom(1);
+        },
+        child: _surface(),
+      );
+
+  Widget _surface() => Focus(
         autofocus: true,
         onKeyEvent: _onKey,
         child: Listener(
@@ -274,8 +287,19 @@ class _PictureViewerState extends State<PictureViewer> {
           child: Row(
             children: [
               Expanded(
-                child: Text(_item.title,
-                    maxLines: 2, overflow: TextOverflow.ellipsis, style: Lettering.body),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_item.title,
+                        maxLines: _zoom > 1 ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Lettering.body),
+                    if (_zoom > 1)
+                      Text('${_zoom.toInt()}×   ·   Arrows to move   ·   Back to fit',
+                          style: Lettering.small),
+                  ],
+                ),
               ),
               const SizedBox(width: 3 * Space.unit),
               Text('${_index + 1} of ${_items.length}',

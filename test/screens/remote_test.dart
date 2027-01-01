@@ -156,6 +156,23 @@ void main() {
     expect(find.text('2 of 2'), findsOneWidget);
   });
 
+  testWidgets('Back fits a magnified picture before leaving the viewer', (tester) async {
+    await start(tester, rows: [indexRow('Photo', 8)]);
+    await press(tester, right);
+    await press(tester, ok);
+    await press(tester, ok);
+    await press(tester, ok);
+    expect(find.textContaining('2×'), findsOneWidget);
+    await press(tester, ok);
+    await press(tester, right);
+    expect(find.textContaining('4×'), findsOneWidget);
+    await press(tester, back);
+    expect(find.textContaining('Back to fit'), findsNothing);
+    expect(find.text('1 of 1'), findsOneWidget);
+    await press(tester, back);
+    expect(room(tester), MediaKind.image);
+  });
+
   testWidgets('the pointer takes the light and a click opens', (tester) async {
     await start(tester);
     final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
