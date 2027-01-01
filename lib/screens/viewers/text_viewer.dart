@@ -83,8 +83,8 @@ class _TextViewerState extends State<TextViewer> {
       return KeyEventResult.handled;
     }
     final key = switch (event.logicalKey) {
-      LogicalKeyboardKey.pageUp => RemoteKey.previous,
-      LogicalKeyboardKey.pageDown => RemoteKey.next,
+      LogicalKeyboardKey.pageUp || LogicalKeyboardKey.channelUp => RemoteKey.previous,
+      LogicalKeyboardKey.pageDown || LogicalKeyboardKey.channelDown => RemoteKey.next,
       _ => RemoteKey.of(event),
     };
     final by = switch (key) {
@@ -135,11 +135,45 @@ class _TextViewerState extends State<TextViewer> {
                       final blocks => _text(blocks),
                     },
                   ),
+                  if (read.data?.isNotEmpty ?? false) _readingGuide(),
                 ],
               ),
             );
           },
         ),
+      );
+
+  Widget _readingGuide() => ListenableBuilder(
+        listenable: Listenable.merge([_scroll, _measured, _page]),
+        builder: (context, _) {
+          if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) {
+            return const SizedBox(height: 60);
+          }
+          final position = _scroll.position;
+          final extent = position.maxScrollExtent;
+          final progress = switch (extent) {
+            <= 0 => '',
+            _ when position.pixels <= 0 => 'Start of document',
+            _ when position.pixels >= extent => 'End of document',
+            _ => '${(100 * position.pixels / extent).round().clamp(1, 99)}%',
+          };
+          return SizedBox(
+            height: 60,
+            child: Row(
+              children: [
+                if (_page.hasFocus) ...[
+                  if (extent > 0) ...[
+                    const Text('Left/Right or CH±: page', style: Lettering.small),
+                    const SizedBox(width: 4 * Space.unit),
+                  ],
+                  const Text('OK: text size', style: Lettering.small),
+                ],
+                const Spacer(),
+                Text(progress, style: Lettering.small),
+              ],
+            ),
+          );
+        },
       );
 
   Widget _topLine() => Row(
@@ -151,7 +185,16 @@ class _TextViewerState extends State<TextViewer> {
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
           ),
           const SizedBox(width: 3 * Space.unit),
-          TvButton(label: 'Text size', onPressed: _changeSize),
+          ListenableBuilder(
+            listenable: _settings,
+            builder: (context, _) {
+              const labels = ['Small', 'Medium', 'Large'];
+              return TvButton(
+                label: 'Text size: ${labels[_settings.textSize]}',
+                onPressed: _changeSize,
+              );
+            },
+          ),
         ],
       );
 
