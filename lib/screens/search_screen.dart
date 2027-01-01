@@ -46,6 +46,8 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   late final _services = ServicesScope.of(context);
   final _cursor = ItemCursor();
+  final _refreshFocus = FocusNode(debugLabel: 'Refresh search');
+  final _resultsFocus = FocusNode(debugLabel: 'Search results');
   String _query = '';
   List<MediaItem> _items = const [];
   List<ResultRow> _rows = const [];
@@ -62,6 +64,8 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _services.library.removeListener(_refresh);
+    _refreshFocus.dispose();
+    _resultsFocus.dispose();
     _cursor.dispose();
     super.dispose();
   }
@@ -81,6 +85,20 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _refresh() => _find(keepSelection: true);
+
+  Future<void> _reload() async {
+    final library = _services.library;
+    if (library.isLoading) return;
+    _refreshFocus.requestFocus();
+    await library.load(fresh: true);
+    if (!mounted || library.error != null || _items.isEmpty) return;
+    // A viewer may have returned to the pad while the index was loading.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _refreshFocus.hasFocus && _items.isNotEmpty) {
+        _resultsFocus.requestFocus();
+      }
+    });
+  }
 
   void _find({bool keepSelection = false}) {
     final selected = keepSelection && _items.isNotEmpty ? _items[_cursor.index].id : null;
@@ -146,6 +164,17 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ),
                     ],
+                    const SizedBox(width: 3 * Space.unit),
+                    TvButton(
+                      focusNode: _refreshFocus,
+                      glyph: Glyph.refresh,
+                      label: _services.library.isLoading
+                          ? 'Refreshing…'
+                          : _services.library.error != null
+                              ? 'Try again'
+                              : 'Refresh',
+                      onPressed: () => unawaited(_reload()),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 4 * Space.unit),
@@ -173,9 +202,9 @@ class _SearchScreenState extends State<SearchScreen> {
     if (library.isLoading) return 'Loading the library… You can keep typing.';
     final error = library.error;
     if (error != null) {
-      return '${errorWords(error).heading}. Go back and choose Refresh to try again.';
+      return '${errorWords(error).heading}. Choose Try again to reload the library.';
     }
-    if (!library.hasLoaded) return 'Go back and choose Refresh to load the library.';
+    if (!library.hasLoaded) return 'Choose Refresh to load the library.';
     if (library.items.isEmpty) return 'The library is empty. There are no titles to search yet.';
     if (_query.trim().isEmpty) {
       return 'Choose letters to find something by its title or maker. Every room is searched.';
@@ -193,6 +222,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _results() => CursorPane(
         cursor: _cursor,
+        focusNode: _resultsFocus,
         shape: CursorShape.column,
         onOpen: _open,
         labelOf: (index) => '${_items[index].title}. ${roomName(_items[index].kind)}',

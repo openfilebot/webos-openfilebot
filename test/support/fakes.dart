@@ -277,14 +277,17 @@ final class FakeArkiv implements ArkivClient {
   FakeArkiv(this.rows);
 
   List<Map<String, Object?>> rows;
+  bool offline = false;
 
   @override
   bool get isTestnet => false;
 
   @override
   Future<ArkivPage> query(String query,
-          {int limit = 100, int offset = 0, bool fresh = false}) async =>
-      (rows: offset == 0 ? rows : const <Map<String, Object?>>[], headBlock: 1000);
+          {int limit = 100, int offset = 0, bool fresh = false}) async {
+    if (offline) throw StateError('Offline');
+    return (rows: offset == 0 ? rows : const <Map<String, Object?>>[], headBlock: 1000);
+  }
 
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -305,6 +308,7 @@ Map<String, Object?> indexRow(String title, int mime, {String group = 'haven.vid
     };
 
 Services fakeServices({
+  FakeArkiv? index,
   List<Map<String, Object?>> rows = const [],
   FakeWallet? wallet,
   FakeEvm? evm,
@@ -319,7 +323,7 @@ Services fakeServices({
     settings: settings,
     places: SavedPlaces(documents, settings),
     wallet: wallet ?? FakeWallet(),
-    library: Library(FakeArkiv(rows)),
+    library: Library(index ?? FakeArkiv(rows)),
     membership: Membership(chains),
     keys: keys ?? FakeKeys(),
     content: content ?? FakeContent(),

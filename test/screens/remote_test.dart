@@ -44,7 +44,7 @@ void main() {
   late List<String> system;
 
   Future<Services> start(WidgetTester tester,
-      {List<Map<String, Object?>>? rows, MemoryStore? store, FakeEvm? evm}) async {
+      {List<Map<String, Object?>>? rows, MemoryStore? store, FakeEvm? evm, FakeArkiv? index}) async {
     system = [];
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -56,6 +56,7 @@ void main() {
       return null;
     });
     final services = fakeServices(
+      index: index,
       store: store,
       evm: evm,
       rows: rows ??
@@ -257,6 +258,34 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyI, character: 'i');
     await tester.pumpAndSettle();
     expect(pane().cursor.index, 0);
+  });
+
+  testWidgets('search retries in place and moves from retry to the recovered title', (tester) async {
+    final index = FakeArkiv([indexRow('Film A', 1)]);
+    final services = await start(tester, index: index);
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS, character: 's');
+    index.offline = true;
+    await services.library.load(fresh: true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Choose Try again'), findsOneWidget);
+    expect(find.text('s'), findsOneWidget);
+    final retry = find.widgetWithText(TvButton, 'Try again');
+    expect(tester.getRect(retry).right, lessThanOrEqualTo(1900));
+    await press(tester, up);
+    await press(tester, right);
+    expect(tester.widget<TvButton>(retry).focusNode!.hasFocus, isTrue);
+    await press(tester, ok);
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    index.rows.add(indexRow('Sample', 1));
+    index.offline = false;
+    await press(tester, ok);
+    expect(find.text('Sample'), findsOneWidget);
+    expect(find.text('s'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(tester.widget<CursorPane>(find.byType(CursorPane)).focusNode!.hasFocus, isTrue);
   });
 
   testWidgets('search distinguishes an empty library from a miss', (tester) async {
