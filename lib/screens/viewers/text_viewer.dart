@@ -77,7 +77,17 @@ class _TextViewerState extends State<TextViewer> {
     final position = _scroll.position;
     final page = position.viewportDimension * 0.86; // A line or two stays, to find one's place.
     final line = _sizes[_settings.textSize] * 1.55 * 3 * _pace.stepFor(event);
-    final by = switch (RemoteKey.of(event)) {
+    // Document navigation stays local: these keys are not media transport commands.
+    if (event.logicalKey == LogicalKeyboardKey.home || event.logicalKey == LogicalKeyboardKey.end) {
+      _scroll.jumpTo(event.logicalKey == LogicalKeyboardKey.home ? 0 : position.maxScrollExtent);
+      return KeyEventResult.handled;
+    }
+    final key = switch (event.logicalKey) {
+      LogicalKeyboardKey.pageUp => RemoteKey.previous,
+      LogicalKeyboardKey.pageDown => RemoteKey.next,
+      _ => RemoteKey.of(event),
+    };
+    final by = switch (key) {
       RemoteKey.up => -line,
       RemoteKey.down => line,
       RemoteKey.left || RemoteKey.rewind || RemoteKey.previous => -page,
@@ -91,7 +101,9 @@ class _TextViewerState extends State<TextViewer> {
       return KeyEventResult.handled;
     }
     // From the top, a fresh press up reaches the buttons.
-    if (by < 0 && position.pixels <= 0 && event is KeyDownEvent) return KeyEventResult.ignored;
+    if (key == RemoteKey.up && position.pixels <= 0 && event is KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
     final to = (position.pixels + by).clamp(0.0, position.maxScrollExtent);
     final time = Motion.of(context, Motion.selection);
     time == Duration.zero

@@ -136,7 +136,9 @@ void main() {
   });
 
   testWidgets('a document opens and Back returns to it', (tester) async {
-    await start(tester);
+    final services = await start(tester);
+    (services.content as FakeContent).document =
+        'Once upon a time.\n\n${List.generate(80, (i) => 'Line $i').join('\n\n')}';
     final documents = find.ancestor(
         of: find.text(roomName(MediaKind.document)), matching: find.byType(Selectable));
     await tester.tap(documents);
@@ -153,6 +155,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TextViewer), findsOneWidget);
     expect(find.textContaining('Once upon a time.', findRichText: true), findsOneWidget);
+    final list = find.descendant(of: find.byType(TextViewer), matching: find.byType(ListView));
+    final scroll = tester.widget<ListView>(list).controller!;
+    await press(tester, LogicalKeyboardKey.pageUp);
+    expect(scroll.offset, 0);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(scroll.offset, greaterThan(0));
+    final firstTurn = scroll.offset;
+    await press(tester, LogicalKeyboardKey.end);
+    expect(scroll.offset, greaterThan(firstTurn));
+    await press(tester, LogicalKeyboardKey.home);
+    expect(scroll.offset, 0);
+    await press(tester, right);
+    expect(scroll.offset, closeTo(firstTurn, 1));
     await press(tester, back);
     expect(find.text('2 of 2'), findsOneWidget);
   });

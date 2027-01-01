@@ -221,6 +221,7 @@ final class FakeKeys implements KeyService {
 
 final class FakeContent implements ContentService {
   final opened = <FakeFile>[];
+  String? document;
   Object? failure;
 
   @override
@@ -228,6 +229,7 @@ final class FakeContent implements ContentService {
     final failure = this.failure;
     if (failure != null) throw failure;
     final file = FakeFile(item);
+    if (document case final text?) file.bytes = Uint8List.fromList(text.codeUnits);
     opened.add(file);
     return file;
   }
