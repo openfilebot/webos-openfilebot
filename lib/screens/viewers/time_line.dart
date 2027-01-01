@@ -49,7 +49,14 @@ class _TimeLineState extends State<TimeLine> {
       children: [
         SizedBox(
           width: 150,
-          child: Text(clock(playback.position, scale: playback.length), style: figures),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 32, right: Space.unit),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(clock(playback.position, scale: playback.length), style: figures),
+            ),
+          ),
         ),
         Expanded(
           child: Selectable(
@@ -72,7 +79,14 @@ class _TimeLineState extends State<TimeLine> {
         ),
         SizedBox(
           width: 150,
-          child: Text(clock(playback.length), textAlign: TextAlign.right, style: figures),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 32, left: Space.unit),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(clock(playback.length), style: figures),
+            ),
+          ),
         ),
       ],
     );
@@ -273,7 +287,7 @@ class PlaybackButtons extends StatelessWidget {
       child: TvButton(
         label: label,
         glyph: glyph,
-        showsLabel: false,
+        showsLabel: node == playNode,
         width: width,
         focusNode: node,
         autofocus: autofocus,
@@ -292,7 +306,7 @@ class PlaybackButtons extends StatelessWidget {
           playback.toggle,
           node: playNode,
           autofocus: autofocus,
-          width: 180,
+          width: 232,
         ),
         button('Forward 10 seconds', Glyph.forward10, () => playback.seekBy(skip)),
         if (onNext case final onNext?) button(nextLabel, Glyph.next, onNext),

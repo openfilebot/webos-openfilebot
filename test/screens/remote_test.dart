@@ -94,6 +94,34 @@ void main() {
     return found.evaluate().isEmpty ? null : tester.widget<RoomScreen>(found).kind;
   }
 
+  testWidgets('bookmarks follow selection and respect the saved places setting', (tester) async {
+    final services = await start(tester);
+    for (final kind in [MediaKind.video, MediaKind.audio]) {
+      await services.places.save(services.library.room(kind).first.id,
+          const Duration(minutes: 12), const Duration(hours: 1));
+    }
+    const label = 'Saved at 12:00   ·   48:00 left';
+    await press(tester, ok);
+    expect(find.text(label), findsOneWidget);
+    await press(tester, down);
+    expect(find.text(label), findsNothing);
+    await press(tester, up);
+    expect(find.text(label), findsOneWidget);
+    await services.settings.setRemembersPlaces(false);
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsNothing);
+    await services.settings.setRemembersPlaces(true);
+    await press(tester, back);
+    for (final key in [down, down, left, left, ok]) {
+      await press(tester, key);
+    }
+    expect(room(tester), MediaKind.audio);
+    expect(find.text(label), findsOneWidget);
+    await services.places.forgetAll();
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsNothing);
+  });
+
   testWidgets('every room is reached with the arrows and left with Back', (tester) async {
     await start(tester);
     for (final (kind, path) in [

@@ -207,11 +207,18 @@ class _AudioViewerState extends State<AudioViewer> {
           children: [
             _Sleeve(title: item.title, cover: _tag.cover),
             SizedBox(
-              height: 40,
-              child: _playback.isWaiting
-                  ? const Align(
-                      alignment: Alignment.bottomLeft, child: PassingLight(width: _Sleeve._size))
-                  : null,
+              height: 60,
+              width: _Sleeve._size,
+              child: switch (_playback.waitingLabel) {
+                final label? => Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(label, style: Lettering.small.copyWith(color: Palette.chalk)),
+                    const PassingLight(width: 260),
+                  ],
+                ),
+                null => null,
+              },
             ),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/services.dart';
 import '../../content/content_service.dart';
+import '../../core/format.dart';
 import '../../domain/media_item.dart';
 import '../../remote/keys.dart';
 import '../../ui/look.dart';
@@ -177,7 +178,23 @@ class _VideoViewerState extends State<VideoViewer> {
                   ),
                 ),
               ),
-              if (_playback.isWaiting) const Center(child: PassingLight()),
+              if (_playback.waitingLabel case final label?)
+                Center(
+                  child: ColoredBox(
+                    color: Palette.soot.withValues(alpha: 0.88),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2 * Space.unit),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(label, style: Lettering.body),
+                          const SizedBox(height: Space.unit),
+                          const PassingLight(width: 300),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (_shown)
                 Align(
                   alignment: Alignment.bottomCenter,
@@ -214,13 +231,38 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        color: Palette.soot.withValues(alpha: 0.88),
-        padding: const EdgeInsets.fromLTRB(Space.side, 36, Space.side, Space.edge),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0, 0.22, 0.62, 1],
+            colors: [
+              Palette.soot.withValues(alpha: 0),
+              Palette.soot.withValues(alpha: 0.78),
+              Palette.soot.withValues(alpha: 0.91),
+              Palette.soot,
+            ],
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(Space.side, 96, Space.side, Space.edge),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.heading),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: Lettering.heading),
+                ),
+                if (playback.length > Duration.zero) ...[
+                  const SizedBox(width: 3 * Space.unit),
+                  Text('${clock(playback.length - playback.position)} left',
+                      style: Lettering.small.copyWith(
+                          color: Palette.chalk, fontFeatures: Lettering.steady)),
+                ],
+              ],
+            ),
             TimeLine(playback: playback, focusNode: timeNode),
             const SizedBox(height: Space.unit),
             PlaybackButtons(

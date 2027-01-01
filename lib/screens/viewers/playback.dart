@@ -66,14 +66,16 @@ final class Playback extends ChangeNotifier {
   /// True while playing or holding briefly to build a buffer cushion before continuing.
   bool get isPlaying => ((_player?.value.isPlaying ?? false) || _rebuffering || _recovering) && _wantsToPlay;
 
-  /// Whether the person is waiting for something.
-  bool get isWaiting =>
-      _problem == null &&
-      (!_ready ||
-          _target != null ||
-          _rebuffering ||
-          _recovering ||
-          (_player?.value.isBuffering ?? false));
+  String? get waitingLabel {
+    if (_problem != null) return null;
+    if (_recovering) return 'Reconnecting…';
+    if (!_ready) return 'Opening…';
+    if (_target != null) return 'Seeking…';
+    if (_rebuffering || (_player?.value.isBuffering ?? false)) return 'Buffering…';
+    return null;
+  }
+
+  bool get isWaiting => waitingLabel != null;
 
   Duration get length {
     final live = _player?.value.duration ?? Duration.zero;

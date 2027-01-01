@@ -7,6 +7,7 @@ import '../../ui/copy.dart';
 import '../../ui/facts.dart';
 import '../../ui/look.dart';
 import '../../ui/signs.dart';
+import 'saved_progress.dart';
 
 /// Audio: recordings stand on a shelf by their spines, and the chosen one turns to face you.
 class Shelf extends StatelessWidget {
@@ -130,6 +131,7 @@ class _Sleeve extends StatelessWidget {
             if (item.creator case final creator?)
               Text(creator,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.body),
+            SavedProgress(id: item.id),
           ],
         ),
       );
