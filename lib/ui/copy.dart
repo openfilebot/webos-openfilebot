@@ -91,10 +91,8 @@ DoorWords shutWords(
     ShutReason.notForTv => (
         heading: 'This TV cannot show it',
         text: pdf
-            ? 'This version of the app was built without PDF pages. You can open it with Haven on '
-                'another device.'
-            : 'It is not a video, recording, picture or document. You can open it with Haven on '
-                'another device.',
+            ? 'This version cannot display PDFs. Try opening the file on another device.'
+            : 'This file type is not supported on this TV. Try opening it on another device.',
       ),
   };
 }
@@ -201,15 +199,10 @@ const playerWords = (
 );
 
 const privacyText = [
-  'What you open, play or search for is never sent to us or to anyone else. There are no '
-      'accounts, no advertising and no measuring of use.',
-  'When you sign in with a phone, your private key stays on your phone. If you choose “Use this '
-      'TV”, a wallet key is created on this TV instead; because webOS has no hardware key store, '
-      'its recovery secret is protected only by this app’s local encryption key, so keep only '
-      'what you need for watching here. Signing out removes unlocked community keys; removing '
-      'the TV wallet or uninstalling the app removes everything.',
-  'To work, the app contacts the public index, public blockchain nodes, the key service, the '
-      'relay that connects your phone (when using a phone wallet), and the hosts that store '
-      'files. Like any website, they can see this TV’s internet address and what was asked of '
-      'them.',
+  'No accounts, ads or tracking. The index, blockchain nodes, key service, file hosts and '
+      'phone relay can see your IP address and requests.',
+  'Phone keys stay on your phone. “Use this TV” creates a wallet here. Only local software '
+      'encryption protects its recovery secret. Keep only what you need here.',
+  'Signing out clears unlocked community keys. Removing the TV wallet also deletes its key. '
+      'Uninstall to clear all app data.',
 ];

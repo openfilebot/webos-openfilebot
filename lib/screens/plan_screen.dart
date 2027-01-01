@@ -66,13 +66,7 @@ class UnlitPlan extends StatelessWidget {
             Positioned.fromRect(rect: place, child: ColoredBox(color: paintOf(kind).night)),
           Positioned.fromRect(
             rect: _hall,
-            child: const Row(
-              children: [
-                Text('Haven', style: Lettering.heading),
-                Spacer(),
-                PassingLight(),
-              ],
-            ),
+            child: const Align(alignment: Alignment.centerRight, child: PassingLight(width: 300)),
           ),
         ],
       );
@@ -152,8 +146,6 @@ class _Hall extends StatelessWidget {
             Navigator.of(context).push(FadeRoute<void>(builder: (_) => screen));
         return Row(
           children: [
-            const Text('Haven', style: Lettering.heading),
-            const SizedBox(width: 4 * Space.unit),
             TvButton(
                 label: 'Search', glyph: Glyph.search, onPressed: () => go(const SearchScreen())),
             const SizedBox(width: 2 * Space.unit),

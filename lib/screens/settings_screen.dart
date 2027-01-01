@@ -173,7 +173,7 @@ class _Explained extends StatelessWidget {
                       : Lettering.body),
             ),
           if (setting == _Setting.privacy)
-            const Text('Haven for LG TV, version ${AppConfig.version}', style: Lettering.small),
+            const Text('Version ${AppConfig.version}', style: Lettering.small),
         ],
       );
 }

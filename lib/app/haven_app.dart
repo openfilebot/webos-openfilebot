@@ -90,7 +90,6 @@ class _HavenAppState extends State<HavenApp> {
   Widget build(BuildContext context) => BackHandler(
         navigatorKey: _navigatorKey,
         child: WidgetsApp(
-          title: 'Haven',
           color: Palette.soot,
           textStyle: Lettering.body,
           debugShowCheckedModeBanner: false,

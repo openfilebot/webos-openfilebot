@@ -98,7 +98,7 @@ final class WalletConnect {
           'proposer': {
             'publicKey': toHex(native.x25519Public(secret)),
             'metadata': {
-              'name': 'Haven for LG TV',
+              'name': 'OpenFileBot',
               'description': 'Sign in to your library on this TV.',
               'url': AppConfig.walletAppUrl,
               'icons': <String>[],

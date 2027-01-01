@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:haven_lgtv_openfilebot/app/config.dart';
 import 'package:haven_lgtv_openfilebot/app/haven_app.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
@@ -93,6 +94,28 @@ void main() {
     final found = find.byType(RoomScreen);
     return found.evaluate().isEmpty ? null : tester.widget<RoomScreen>(found).kind;
   }
+
+  testWidgets('home and settings show the library and version without a wordmark', (tester) async {
+    final brand = find.textContaining(RegExp('Haven|OpenFileBot', caseSensitive: false));
+    await tester.pumpWidget(const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stage(child: UnlitPlan()),
+    ));
+    expect(brand, findsNothing);
+    await start(tester);
+    expect(brand, findsNothing);
+    final search = find.ancestor(of: find.text('Search'), matching: find.byType(Selectable));
+    expect(tester.getTopLeft(search).dx, Space.side);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await press(tester, down, 4);
+    final version = find.text('Version ${AppConfig.version}');
+    expect(version, findsOneWidget);
+    expect(tester.getBottomLeft(version).dy, lessThanOrEqualTo(Stage.size.height - Space.edge));
+    expect(brand, findsNothing);
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
 
   testWidgets('bookmarks follow selection and respect the saved places setting', (tester) async {
     final services = await start(tester);

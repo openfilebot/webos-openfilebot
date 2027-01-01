@@ -226,8 +226,8 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                       'To open a community’s items here without a phone, send the tokens its '
                       'membership requires to this address on Ethereum, Base, Arbitrum, Optimism '
                       'or Sepolia. Scan the code with any wallet app, then choose Check balances. '
-                      'No ETH is needed: this TV only signs Haven unlock requests and never sends '
-                      'transactions.',
+                      'This TV only signs requests to open items. It never sends transactions '
+                      'and needs no ETH.',
                       style: Lettering.small,
                     ),
                     const SizedBox(height: Space.unit),
@@ -383,9 +383,9 @@ class _CannotSignInWithPhone extends StatelessWidget {
         const SizedBox(
           width: 1280,
           child: Text(
-              'Phone sign-in is not set up in this build (no WalletConnect project id), '
-              'or you can use a wallet created right on this TV. It signs Haven unlock requests '
-              'silently with no phone needed: just send membership tokens to its address.',
+              'Phone sign-in is not set up on this TV. You can use a wallet on the TV instead. '
+              'Send your membership tokens to its address. The TV then signs requests to open '
+              'items automatically, without asking you each time.',
               style: Lettering.body),
         ),
         const SizedBox(height: 4 * Space.unit),
