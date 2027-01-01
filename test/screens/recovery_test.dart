@@ -1,0 +1,99 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:haven_lgtv_openfilebot/screens/viewers/playback.dart';
+import 'package:haven_lgtv_openfilebot/state/settings.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+import '../support/fakes.dart';
+
+class _Player extends VideoPlayerPlatform {
+  final events = <StreamController<VideoEvent>>[];
+  final seeks = <Duration>[];
+  final opened = List.generate(3, (_) => Completer<void>());
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int> createWithOptions(VideoCreationOptions options) async {
+    events.add(StreamController<VideoEvent>());
+    return events.length - 1;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) {
+    opened[playerId].complete();
+    return events[playerId].stream;
+  }
+
+  @override
+  Future<void> dispose(int playerId) async {
+    unawaited(events[playerId].close());
+  }
+
+  @override
+  Future<void> play(int playerId) async {}
+  @override
+  Future<void> pause(int playerId) async {}
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  @override
+  Future<void> seekTo(int playerId, Duration position) async => seeks.add(position);
+
+  void ready() => events.last.add(
+    VideoEvent(
+      eventType: VideoEventType.initialized,
+      duration: const Duration(minutes: 30),
+      size: const Size(640, 360),
+    ),
+  );
+  void disconnect() => events.last.addError(PlatformException(code: 'offline', message: 'offline'));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('failed reopen retries and uses the last seek without losing pause', () async {
+    final original = VideoPlayerPlatform.instance;
+    final platform = _Player();
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = original);
+    final store = MemoryStore();
+    final playback = Playback(
+      file: FakeFile(item('Sample')),
+      places: SavedPlaces(store, Settings(store)),
+      startAt: Duration.zero,
+    );
+    addTearDown(() async {
+      playback.dispose();
+      await Future<void>.delayed(Duration.zero);
+    });
+    await platform.opened[0].future;
+    platform.ready();
+    await Future<void>.delayed(Duration.zero);
+    expect(playback.isReady, isTrue);
+    playback.seekBy(const Duration(seconds: 10));
+    platform.disconnect();
+    await Future<void>.delayed(Duration.zero);
+    expect(playback.isReady, isFalse);
+    playback.pause();
+    await platform.opened[1].future.timeout(const Duration(seconds: 5));
+    expect(platform.events, hasLength(2));
+    platform.disconnect();
+    await platform.opened[2].future.timeout(const Duration(seconds: 8));
+    expect(platform.events, hasLength(3));
+    playback.seekBy(const Duration(seconds: 10));
+    platform.ready();
+    await Future<void>.delayed(Duration.zero);
+    expect(platform.seeks, [const Duration(seconds: 20)]);
+    expect(playback.seekTarget, isNull);
+    expect(playback.isWaiting, isFalse);
+    expect(playback.isPlaying, isFalse);
+  });
+}

@@ -6,6 +6,7 @@ import 'package:haven_lgtv_openfilebot/access/key_service.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/arkiv/arkiv_client.dart';
 import 'package:haven_lgtv_openfilebot/content/content_service.dart';
+import 'package:haven_lgtv_openfilebot/core/errors.dart';
 import 'package:haven_lgtv_openfilebot/domain/chain.dart';
 import 'package:haven_lgtv_openfilebot/domain/gate.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_item.dart';
@@ -254,6 +255,12 @@ final class FakeFile implements ContentFile {
 
   @override
   Future<Uint8List> readWhole({required int limit}) async => bytes;
+
+  @override
+  Future<Uri> serve() async => Uri.parse('http://127.0.0.1/fixture');
+
+  @override
+  Future<HavenException?> trouble() async => null;
 
   @override
   Future<BufferStatus?> bufferStatus() async => (

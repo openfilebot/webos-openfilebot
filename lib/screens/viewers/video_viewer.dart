@@ -155,7 +155,12 @@ class _VideoViewerState extends State<VideoViewer> {
         onKeyEvent: _onKey,
         child: Listener(
           onPointerHover: (_) => _show(),
-          onPointerDown: (_) => _show(),
+          onPointerDown: (_) {
+            _show();
+            _hiding?.cancel();
+          },
+          onPointerUp: (_) => _show(),
+          onPointerCancel: (_) => _show(),
           child: Stack(
             fit: StackFit.expand,
             children: [

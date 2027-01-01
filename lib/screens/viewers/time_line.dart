@@ -44,33 +44,28 @@ class _TimeLineState extends State<TimeLine> {
   @override
   Widget build(BuildContext context) {
     final playback = widget.playback;
-    final figures = Lettering.small
-        .copyWith(color: Palette.chalk, fontFeatures: Lettering.steady);
+    final figures = Lettering.small.copyWith(color: Palette.chalk, fontFeatures: Lettering.steady);
     return Row(
       children: [
         SizedBox(
-            width: 150,
-            child: Text(clock(playback.position, scale: playback.length), style: figures)),
+          width: 150,
+          child: Text(clock(playback.position, scale: playback.length), style: figures),
+        ),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => Selectable(
-              label: 'Time, ${clock(playback.position)} of ${clock(playback.length)}',
-              focusNode: widget.focusNode,
-              onKey: _onKey,
-              onPressed: playback.toggle,
-              builder: (context, light) => GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) => playback.seekTo(
-                    playback.length * (details.localPosition.dx / constraints.maxWidth)),
-                child: CustomPaint(
-                  size: Size(constraints.maxWidth, Space.target),
-                  painter: _LinePainter(
-                    playback.progress,
-                    playback.buffered,
-                    widget.marks,
-                    light != Light.off,
-                  ),
-                ),
+          child: Selectable(
+            label: 'Time, ${clock(playback.position)} of ${clock(playback.length)}',
+            focusNode: widget.focusNode,
+            onKey: _onKey,
+            onPressed: playback.toggle,
+            builder: (context, light) => SeekBar(
+              length: playback.length,
+              target: playback.seekTarget,
+              onSeek: playback.seekTo,
+              painter: _LinePainter(
+                playback.progress,
+                playback.buffered,
+                widget.marks,
+                light != Light.off,
               ),
             ),
           ),
@@ -84,6 +79,117 @@ class _TimeLineState extends State<TimeLine> {
   }
 }
 
+/// Preview locally. Moving the Magic Remote must not request ranges from storage.
+class SeekBar extends StatefulWidget {
+  const SeekBar({
+    super.key,
+    required this.length,
+    required this.target,
+    required this.onSeek,
+    required this.painter,
+  });
+
+  final Duration length;
+  final Duration? target;
+  final ValueChanged<Duration> onSeek;
+  final CustomPainter painter;
+
+  @override
+  State<SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends State<SeekBar> {
+  Duration? _pointer;
+  bool _dragging = false;
+
+  void _preview(Duration? at) {
+    if (_pointer != at) setState(() => _pointer = at);
+  }
+
+  void _finish(Duration? at) {
+    _dragging = false;
+    _preview(null);
+    if (at != null && widget.length > Duration.zero) widget.onSeek(at);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      if (width <= 0) return const SizedBox.shrink();
+      Duration at(Offset point) => Playback.destinationFor(
+        widget.length * (point.dx / width).clamp(0.0, 1.0),
+        widget.length,
+      );
+      final preview = widget.length > Duration.zero ? widget.target ?? _pointer : null;
+      final x = preview == null
+          ? 0.0
+          : width * preview.inMicroseconds / widget.length.inMicroseconds;
+      final labelWidth = width.clamp(0.0, 160.0);
+      return MouseRegion(
+        onHover: (event) => _preview(at(event.localPosition)),
+        onExit: (_) {
+          if (!_dragging) _preview(null);
+        },
+        child: Listener(
+          // Flutter can report drag end for a cancelled, already accepted drag.
+          onPointerCancel: (_) => _finish(null),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (event) => _finish(at(event.localPosition)),
+            onHorizontalDragStart: (event) {
+              _dragging = true;
+              _preview(at(event.localPosition));
+            },
+            onHorizontalDragUpdate: (event) => _preview(at(event.localPosition)),
+            onHorizontalDragEnd: (_) {
+              if (_dragging) _finish(_pointer);
+            },
+            onHorizontalDragCancel: () => _finish(null),
+            child: SizedBox(
+              height: Space.target,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(painter: widget.painter),
+                  if (preview != null) ...[
+                    Positioned(
+                      left: (x - labelWidth / 2).clamp(0.0, width - labelWidth),
+                      top: 0,
+                      width: labelWidth,
+                      height: 36,
+                      child: ColoredBox(
+                        color: Palette.glow,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            clock(preview, scale: widget.length),
+                            style: Lettering.small.copyWith(
+                              color: Palette.ink,
+                              fontFeatures: Lettering.steady,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: x - 2,
+                      top: 36,
+                      bottom: 6,
+                      width: 4,
+                      child: const ColoredBox(color: Palette.glow),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _LinePainter extends CustomPainter {
   const _LinePainter(this.progress, this.buffered, this.marks, this.lit);
 
@@ -95,7 +201,7 @@ class _LinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final thick = lit ? 20.0 : 10.0;
-    final line = Rect.fromLTWH(0, (size.height - thick) / 2, size.width, thick);
+    final line = Rect.fromLTWH(0, 58 - thick / 2, size.width, thick);
     final at = size.width * progress;
     final bufferedAt = size.width * buffered.clamp(progress, 1.0);
     canvas.drawRect(line, Paint()..color = Palette.chalk.withValues(alpha: 0.20));
@@ -105,27 +211,32 @@ class _LinePainter extends CustomPainter {
         Paint()..color = Palette.chalk.withValues(alpha: 0.45),
       );
     }
-    canvas.drawRect(Rect.fromLTWH(0, line.top, at, thick),
-        Paint()..color = lit ? Palette.glow : Palette.chalk);
+    canvas.drawRect(
+      Rect.fromLTWH(0, line.top, at, thick),
+      Paint()..color = lit ? Palette.glow : Palette.chalk,
+    );
     for (final mark in marks) {
       if (mark <= 0 || mark >= 1) continue;
       canvas.drawRect(
-          Rect.fromLTWH(size.width * mark - 2, line.top, 4, thick), Paint()..color = Palette.soot);
+        Rect.fromLTWH(size.width * mark - 2, line.top, 4, thick),
+        Paint()..color = Palette.soot,
+      );
     }
-    if (lit) {
+    if (lit && size.width >= 16) {
       canvas.drawRect(
-          Rect.fromCenter(center: Offset(at.clamp(8.0, size.width - 8), size.height / 2),
-              width: 16, height: 56),
-          Paint()..color = Palette.glow);
+        Rect.fromCenter(
+          center: Offset(at.clamp(8.0, size.width - 8), line.center.dy),
+          width: 16,
+          height: 44,
+        ),
+        Paint()..color = Palette.glow,
+      );
     }
   }
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      progress != old.progress ||
-      buffered != old.buffered ||
-      lit != old.lit ||
-      marks != old.marks;
+      progress != old.progress || buffered != old.buffered || lit != old.lit || marks != old.marks;
 }
 
 /// The buttons shared by video and audio. Each has a matching key on the remote, and both do
@@ -150,29 +261,39 @@ class PlaybackButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget button(String label, Glyph glyph, VoidCallback onPressed,
-            {FocusNode? node, bool autofocus = false, double width = 108}) =>
-        Padding(
-          padding: const EdgeInsets.only(right: 1.5 * Space.unit),
-          child: TvButton(
-              label: label,
-              glyph: glyph,
-              showsLabel: false,
-              width: width,
-              focusNode: node,
-              autofocus: autofocus,
-              onPressed: onPressed),
-        );
+    Widget button(
+      String label,
+      Glyph glyph,
+      VoidCallback onPressed, {
+      FocusNode? node,
+      bool autofocus = false,
+      double width = 108,
+    }) => Padding(
+      padding: const EdgeInsets.only(right: 1.5 * Space.unit),
+      child: TvButton(
+        label: label,
+        glyph: glyph,
+        showsLabel: false,
+        width: width,
+        focusNode: node,
+        autofocus: autofocus,
+        onPressed: onPressed,
+      ),
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         button('Start again', Glyph.again, () => playback.seekTo(Duration.zero)),
-        if (onPrevious case final onPrevious?)
-          button('Previous track', Glyph.previous, onPrevious),
+        if (onPrevious case final onPrevious?) button('Previous track', Glyph.previous, onPrevious),
         button('Back 10 seconds', Glyph.back10, () => playback.seekBy(-skip)),
-        button(playback.isPlaying ? 'Pause' : 'Play',
-            playback.isPlaying ? Glyph.pause : Glyph.play, playback.toggle,
-            node: playNode, autofocus: autofocus, width: 180),
+        button(
+          playback.isPlaying ? 'Pause' : 'Play',
+          playback.isPlaying ? Glyph.pause : Glyph.play,
+          playback.toggle,
+          node: playNode,
+          autofocus: autofocus,
+          width: 180,
+        ),
         button('Forward 10 seconds', Glyph.forward10, () => playback.seekBy(skip)),
         if (onNext case final onNext?) button(nextLabel, Glyph.next, onNext),
         button('Stop', Glyph.stop, () => unawaited(leaveViewer(context))),

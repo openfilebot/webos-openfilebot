@@ -59,6 +59,7 @@ final class Playback extends ChangeNotifier {
   bool _gone = false;
 
   bool get isReady => _ready;
+  Duration? get seekTarget => _target;
   bool get hasEnded => _ended;
   DoorWords? get problem => _problem;
 
@@ -119,14 +120,20 @@ final class Playback extends ChangeNotifier {
       if (player.value.duration > Duration.zero) {
         _knownLength = player.value.duration;
       }
-      if (resumeFrom > Duration.zero && resumeFrom < player.value.duration) {
-        await player.seekTo(resumeFrom);
-        _lastPosition = resumeFrom;
+      // The remote still works during reconnect. Prefer the latest destination,
+      // including a request to restart at zero, over the old recovery snapshot.
+      final destination = _target ?? resumeFrom;
+      if (destination > Duration.zero && destination < player.value.duration) {
+        await player.seekTo(destination);
       }
       if (_gone) return;
+      _lastPosition = player.value.position;
+      if (_target == destination) _target = null;
       _ready = true;
       _everReady = true;
       _recovering = false;
+      // Another key may have arrived while the platform seek was in flight.
+      if (_target != null) _scheduleSeek();
       player.addListener(_onPlayer);
       if (_wantsToPlay) {
         await player.play();
@@ -138,6 +145,14 @@ final class Playback extends ChangeNotifier {
       _tell();
     } on Object catch (error) {
       unawaited(DebugLog.line('playback open failed: $error'));
+      // The recovery loop owns these retries. _handleFailure ignores nested
+      // failures, which would otherwise leave the viewer waiting indefinitely.
+      if (_recovering && !_gone) {
+        final failed = _player;
+        _player = null;
+        await failed?.dispose();
+        rethrow;
+      }
       await _handleFailure();
     }
   }
@@ -267,6 +282,7 @@ final class Playback extends ChangeNotifier {
   /// at [_lastPosition] before giving up and showing an error screen.
   Future<void> _handleFailure() async {
     if (_gone || _problem != null || _recovering) return;
+    final failedPlayer = _player;
     HavenException? trouble;
     try {
       trouble = await file.trouble();
@@ -274,6 +290,7 @@ final class Playback extends ChangeNotifier {
       // Fall back to player state.
     }
 
+    if (_gone || _problem != null || _recovering || failedPlayer != _player) return;
     final transient = trouble == null ||
         trouble.code == HavenErrorCode.network ||
         trouble.code == HavenErrorCode.rateLimited ||
@@ -290,6 +307,7 @@ final class Playback extends ChangeNotifier {
   }
 
   Future<void> _recover() async {
+    _seeking?.cancel();
     _recovering = true;
     _rebuffering = false;
     _rebufferSince = null;
@@ -355,7 +373,8 @@ final class Playback extends ChangeNotifier {
   /// Called when the viewer chooses "Try again" after a prolonged outage.
   void retry() {
     if (_gone || _problem == null) return;
-    final resumeAt = _lastPosition;
+    final resumeAt = _target ?? _lastPosition;
+    _seeking?.cancel();
     final previous = _player;
     _player = null;
     _ready = false;
@@ -411,34 +430,42 @@ final class Playback extends ChangeNotifier {
 
   void seekBy(Duration by) => seekTo(position + by);
 
-  void seekTo(Duration to) {
-    if ((!_ready && !_recovering) || _ended || length <= Duration.zero) return;
+  static Duration destinationFor(Duration to, Duration length) {
     // Stops just short of the end: overshooting must not count as having finished.
     final last = length - const Duration(seconds: 2);
-    _target = to < Duration.zero || last < Duration.zero ? Duration.zero : (to > last ? last : to);
+    return to < Duration.zero || last < Duration.zero ? Duration.zero : (to > last ? last : to);
+  }
+
+  void seekTo(Duration to) {
+    if ((!_ready && !_recovering) || _ended || length <= Duration.zero) return;
+    _target = destinationFor(to, length);
     _lastPosition = _target!;
     _buffered = 0;
     _rebuffering = false;
     _rebufferSince = null;
-    _seeking?.cancel();
-    if (!_recovering) {
-      _seeking = Timer(_settle, () => unawaited(_seek()));
-    }
+    if (!_recovering) _scheduleSeek();
     _tell();
+  }
+
+  void _scheduleSeek() {
+    _seeking?.cancel();
+    _seeking = Timer(_settle, () => unawaited(_seek()));
   }
 
   Future<void> _seek() async {
     final target = _target;
-    if (target == null || _gone || _player == null) return;
+    final player = _player;
+    if (target == null || _gone || player == null) return;
     try {
-      await _player!.seekTo(target);
-      if (_wantsToPlay && !_gone && !(_player?.value.isPlaying ?? false)) {
-        await _player!.play();
+      await player.seekTo(target);
+      if (_wantsToPlay && !_gone && player == _player && !player.value.isPlaying) {
+        await player.play();
       }
     } on Exception {
       // It carries on from where it was.
     }
     // Another seek may have begun meanwhile.
+    if (_gone || player != _player) return;
     if (_target == target) _target = null;
     unawaited(_pollBuffer());
     _tell();

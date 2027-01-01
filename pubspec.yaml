@@ -26,6 +26,7 @@ dependencies:
       ref: main
 
 dev_dependencies:
+  video_player_platform_interface: ^6.9.0
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
