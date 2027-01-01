@@ -2,9 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/services.dart';
 import '../../domain/media_item.dart';
+import '../../domain/media_kind.dart';
 import '../../remote/item_cursor.dart';
 import '../../ui/facts.dart';
 import '../../ui/look.dart';
+import '../../ui/room_print.dart';
 import '../../ui/signs.dart';
 import 'saved_progress.dart';
 
@@ -55,25 +57,31 @@ class Bill extends StatelessWidget {
             ),
             const SizedBox(width: 6 * Space.unit),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 3 * Space.unit),
+              child: Container(
+                margin: const EdgeInsets.only(right: 3 * Space.unit),
+                padding: const EdgeInsets.all(2 * Space.unit),
+                decoration: BoxDecoration(
+                  color: Palette.wine.night,
+                  borderRadius: RoomPrint.corners,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      height: _above * _row,
-                      child: Align(
-                        alignment: Alignment.bottomLeft,
-                        child: SavedProgress(id: items[cursor.lit].id),
+                    // A static room illustration, never a fetch for the focused file.
+                    FittedBox(
+                      child: SizedBox.fromSize(
+                        size: roomPlaces[MediaKind.video]!.size,
+                        child: const RoomPrint(kind: MediaKind.video),
                       ),
                     ),
+                    SavedProgress(id: items[cursor.lit].id),
                     const SizedBox(height: 2 * Space.unit),
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.topLeft,
                         child: SizedBox(
-                          width: 460,
+                          width: 414,
                           child: FactColumn(
                             item: items[cursor.lit],
                             membership: services.membership,
@@ -101,33 +109,30 @@ class Bill extends StatelessWidget {
     return CursorItem(
       cursor: cursor,
       index: index,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 14 + 3 * Space.unit,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: AnimatedContainer(
-                duration: Motion.of(context, Motion.selection),
-                width: lit && cursor.isPressed ? 28 : 14,
-                height: _titleHeight - 2 * Space.unit,
-                color: lit ? Palette.glow : Palette.dust.withValues(alpha: 0.35),
-              ),
-            ),
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.selection),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 3 * Space.unit),
+        decoration: BoxDecoration(
+          borderRadius: Space.controlCorners,
+          color: Palette.wine.night,
+          border: Border.all(
+            color: !lit
+                ? Palette.wine.night
+                : cursor.isPressed
+                ? Palette.glowPressed
+                : Palette.glow,
+            width: 6,
           ),
-          Expanded(
-            child: AnimatedDefaultTextStyle(
-              duration: Motion.of(context, Motion.selection),
-              style: (items[index].title.length > 72 ? Lettering.heading : Lettering.title)
-                  .copyWith(color: lit ? Palette.glow : Palette.chalk),
-              child: Text(
-                items[index].title,
-                maxLines: items[index].title.length > 72 ? 4 : 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+        ),
+        child: Text(
+          items[index].title,
+          style: (items[index].title.length > 72 ? Lettering.heading : Lettering.title).copyWith(
+            color: lit ? Palette.glow : Palette.chalk,
           ),
-        ],
+          maxLines: items[index].title.length > 72 ? 4 : 3,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }
@@ -158,8 +163,11 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedContainer(
     duration: Motion.of(context, Motion.selection),
-    color: (pressed ? Palette.glowPressed : Palette.glow).withValues(alpha: lit ? 1 : 0),
-    padding: const EdgeInsets.only(left: 14 + 3 * Space.unit, right: 2 * Space.unit),
+    decoration: BoxDecoration(
+      borderRadius: Space.controlCorners,
+      color: (pressed ? Palette.glowPressed : Palette.glow).withValues(alpha: lit ? 1 : 0),
+    ),
+    padding: const EdgeInsets.only(left: 42, right: 2 * Space.unit),
     alignment: Alignment.centerLeft,
     child: Text(
       title,

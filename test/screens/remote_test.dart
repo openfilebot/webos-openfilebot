@@ -127,6 +127,17 @@ void main() {
     const label = 'Saved at 12:00   ·   48:00 left';
     await press(tester, ok);
     expect(find.text(label), findsOneWidget);
+    final print = find.byType(RoomPrint);
+    expect(tester.getBottomLeft(print).dy, lessThan(tester.getTopLeft(find.text(label)).dy));
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: const Offset(4, 4));
+    await pointer.moveTo(tester.getCenter(find.text(services.library.room(MediaKind.video)[1].title)));
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsNothing);
+    await pointer.moveTo(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsOneWidget);
+    await pointer.removePointer();
     await press(tester, down);
     expect(find.text(label), findsNothing);
     await press(tester, up);
