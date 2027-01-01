@@ -205,11 +205,11 @@ impl SpillCache {
         let (safe, key) = Self::key(piece, idx);
         {
             let mut st = self.state.lock().unwrap();
-            st.tick += 1;
-            let tick = st.tick;
-            if let Some(existing) = st.entries.get_mut(&key) {
+            let state = &mut *st;
+            if let Some(existing) = state.entries.get_mut(&key) {
                 if existing.size == data.len() as u64 {
-                    existing.tick = tick;
+                    state.tick += 1;
+                    existing.tick = state.tick;
                     return;
                 }
             }
@@ -268,7 +268,7 @@ impl SpillCache {
                         // Tier 2: protected blocks ahead of playhead (last resort, furthest ahead first).
                         match st.protected.get(&e.piece) {
                             None => (0u8, e.tick),
-                            Some(&(min_b, max_b)) if e.idx < min_b => (0u8, e.tick),
+                            Some(&(min_b, _)) if e.idx < min_b => (0u8, e.tick),
                             Some(&(_min_b, max_b)) if e.idx > max_b => (1u8, u64::MAX - e.idx),
                             Some(_) => (2u8, u64::MAX - e.idx),
                         }

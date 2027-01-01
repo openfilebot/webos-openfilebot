@@ -15,6 +15,7 @@
 
 use crate::config::{FocChain, PieceRef};
 use crate::fee::FeeEnvelope;
+use crate::lan::{LanGateway, PlaybackSource, RawContentRef, RetrievalPolicy};
 use crate::media::{
     envelope_of, BoxFut, FeeRangeSource, MediaErrorCode, MediaServer, RangeSource,
 };
@@ -813,6 +814,7 @@ impl RangeSource for FblRangeHandle {
 // ---------------- ContentSession + Two-Zone Paced Sealed Prefetcher ----------------
 
 enum BackingLayout {
+    Scoped(Arc<dyn PlaybackSource>),
     Single {
         piece: StreamingPiece,
         car: Option<Arc<CarRangeSource>>,
@@ -856,11 +858,62 @@ pub struct ContentSession {
     active_fg_reads: AtomicUsize,
     cancelled: AtomicBool,
     cancel_notify: Notify,
-    wake_prefetch: Notify,
+    wake_prefetch: Arc<Notify>,
     prefetch_task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl ContentSession {
+    /// Native FEE playback for a raw ciphertext CID with known logical size.
+    pub async fn prepare_raw(
+        cache: Arc<FocCache>,
+        content: &RawContentRef,
+        policy: RetrievalPolicy,
+        gateways: &[LanGateway],
+        mime: String,
+    ) -> Result<Arc<Self>, ContentError> {
+        let source = cache
+            .raw_playback(content, policy, gateways)
+            .await
+            .map_err(ContentError::from_fetch)?;
+        Self::prepare_scoped(cache, mime, Arc::new(source)).await
+    }
+
+    /// Native sealed playback from an authenticated multipart manifest.
+    /// No StreamingPiece, provider size probe or unscoped fallback is created.
+    pub async fn prepare_multipart(
+        cache: Arc<FocCache>,
+        manifest: &RawContentRef,
+        root: &[u8],
+        policy: RetrievalPolicy,
+        gateways: &[LanGateway],
+        max_leaf_bytes: usize,
+        mime: String,
+    ) -> Result<Arc<Self>, ContentError> {
+        let source = Arc::new(
+            cache
+                .open_multipart(manifest, root, policy, gateways, max_leaf_bytes)
+                .await
+                .map_err(ContentError::from_fetch)?,
+        );
+        Self::prepare_scoped(cache, mime, source).await
+    }
+
+    async fn prepare_scoped<S: PlaybackSource + 'static>(
+        cache: Arc<FocCache>,
+        mime: String,
+        source: Arc<S>,
+    ) -> Result<Arc<Self>, ContentError> {
+        let backing = BackingLayout::Scoped(source.clone());
+        Self::finish_prepare(cache, mime, backing, source.clone(), true, || {
+            if source.is_current() {
+                Ok(())
+            } else {
+                Err(ContentError::from_fetch(FetchError::Cancelled))
+            }
+        })
+        .await
+    }
+
     /// Opens a file's layout (`StreamingPiece` -> `CarRangeSource` -> `FblRangeSource` -> `FeeEnvelope` probe).
     pub async fn prepare(
         cache: Arc<FocCache>,
@@ -924,6 +977,17 @@ impl ContentSession {
             };
         check_cancel()?;
 
+        Self::finish_prepare(cache, mime, backing, container, is_sealed, check_cancel).await
+    }
+
+    async fn finish_prepare(
+        cache: Arc<FocCache>,
+        mime: String,
+        backing: BackingLayout,
+        container: Arc<dyn RangeSource>,
+        is_sealed: bool,
+        check_cancel: impl Fn() -> Result<(), ContentError>,
+    ) -> Result<Arc<Self>, ContentError> {
         let container_len = match container.length().await {
             Ok(n) => n,
             Err(e) => {
@@ -932,7 +996,14 @@ impl ContentSession {
             }
         };
 
-        let envelope = match envelope_of(container.as_ref()).await {
+        let probe = if matches!(&backing, BackingLayout::Scoped(_)) {
+            crate::media::probe_envelope(container.as_ref())
+                .await
+                .map_err(ContentError::from_fetch)?
+        } else {
+            envelope_of(container.as_ref()).await
+        };
+        let envelope = match probe {
             None => None,
             Some(Ok(env)) => Some(env),
             Some(Err(e)) => {
@@ -989,13 +1060,14 @@ impl ContentSession {
             active_fg_reads: AtomicUsize::new(0),
             cancelled: AtomicBool::new(false),
             cancel_notify: Notify::new(),
-            wake_prefetch: Notify::new(),
+            wake_prefetch: Arc::new(Notify::new()),
             prefetch_task: Mutex::new(None),
         }))
     }
 
     fn close_backing(backing: &BackingLayout) {
         match backing {
+            BackingLayout::Scoped(_) => {}
             BackingLayout::Single { piece, .. } => piece.close(),
             BackingLayout::Fbl { fbl } => fbl.close_all(),
         }
@@ -1015,6 +1087,7 @@ impl ContentSession {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+            || matches!(&self.backing, BackingLayout::Scoped(reader) if !reader.is_current())
     }
 
     fn ensure_not_cancelled(&self) -> Result<(), ContentError> {
@@ -1034,9 +1107,12 @@ impl ContentSession {
         let env = self.envelope.lock().unwrap().clone().ok_or_else(|| {
             ContentError::new(MediaErrorCode::UnsupportedFormat, "File is not encrypted")
         })?;
-        let fee = FeeRangeSource::from_envelope(self.container.clone(), env, key)
+        let mut fee = FeeRangeSource::from_envelope(self.container.clone(), env, key)
             .await
             .map_err(|e| ContentError::new(MediaErrorCode::from_fee_error(&e), e.to_string()))?;
+        if matches!(&self.backing, BackingLayout::Scoped(reader) if reader.remote_only()) {
+            fee.disable_retention();
+        }
         let plain_len = fee.plaintext_len();
         if plain_len > 0 {
             let _fg = FgReadGuard::enter(&self.active_fg_reads, &self.wake_prefetch);
@@ -1049,9 +1125,11 @@ impl ContentSession {
                 }
             }
         }
+        // Serialize key installation with close so it cannot restore a closed session.
+        let mut readable = self.readable.lock().unwrap();
+        self.ensure_not_cancelled()?;
         self.logical_len.store(plain_len, Ordering::SeqCst);
-        let fee_arc: Arc<dyn RangeSource> = Arc::new(fee);
-        *self.readable.lock().unwrap() = Some(fee_arc);
+        *readable = Some(Arc::new(fee));
         *self.envelope.lock().unwrap() = None;
         Ok(())
     }
@@ -1107,6 +1185,7 @@ impl ContentSession {
                 piece.is_block_cached(phys / piece.block_size())
             }
             BackingLayout::Fbl { fbl } => fbl.is_container_offset_cached(container_offset),
+            BackingLayout::Scoped(reader) => reader.buffered_end(container_offset) > container_offset,
         }
     }
 
@@ -1129,6 +1208,7 @@ impl ContentSession {
                 Some((piece.clone(), blk))
             }
             BackingLayout::Fbl { fbl } => fbl.target_block_at(container_offset),
+            BackingLayout::Scoped(_) => None,
         }
     }
 
@@ -1150,6 +1230,29 @@ impl ContentSession {
                 cursor: total,
                 buffered_end: total,
                 buffered_ahead: 0,
+            };
+        }
+        if let BackingLayout::Scoped(reader) = &self.backing {
+            // Only complete sealed chunks, including their tags, count as buffered.
+            let mut end = cursor;
+            if !self.is_cancelled() {
+                if let Some((header, chunk)) = *self.fee_meta.lock().unwrap() {
+                    let chunk = chunk.unwrap_or(total);
+                    let stride = chunk + 16;
+                    let first = header + (cursor / chunk) * stride;
+                    let stop = reader.buffered_end(first);
+                    end = if stop == self.container_len {
+                        total
+                    } else {
+                        (((stop - header) / stride) * chunk).max(cursor).min(total)
+                    };
+                }
+            }
+            return BufferStatus {
+                length: total,
+                cursor,
+                buffered_end: end,
+                buffered_ahead: end - cursor,
             };
         }
         let step = self
@@ -1206,6 +1309,7 @@ impl ContentSession {
                 }
             }
         }
+        self.ensure_not_cancelled()?;
         if let Some(srv) = server.as_ref().and_then(|w| w.upgrade()) {
             srv.clear_trouble(file_id);
         }
@@ -1221,10 +1325,9 @@ impl ContentSession {
         }
         let source = self.readable_source().map_err(|e| e.into_fetch())?;
         let total = self.logical_length();
-        if offset + len as u64 > total {
+        if offset > total || len as u64 > total - offset {
             return Err(FetchError::Http(format!(
-                "read [{offset}, {}) exceeds length {total}",
-                offset + len as u64
+                "read at {offset} of {len} bytes exceeds length {total}"
             )));
         }
         if len == 0 {
@@ -1238,6 +1341,9 @@ impl ContentSession {
             _ = self.cancel_notify.notified() => return Err(FetchError::Cancelled),
             res = source.read_at(offset, len) => res?,
         };
+        if self.is_cancelled() {
+            return Err(FetchError::Cancelled);
+        }
         self.update_cursor(offset, bytes.len() as u64);
         Ok(bytes)
     }
@@ -1275,6 +1381,26 @@ impl ContentSession {
             }
             let total = me.logical_length();
             let cur = me.cursor.load(Ordering::SeqCst).min(total);
+            if let BackingLayout::Scoped(reader) = &me.backing {
+                if reader.remote_only() || me.needs_key() {
+                    return;
+                }
+                let wake = me.wake_prefetch.clone();
+                drop(me);
+                wake.notified().await;
+                let Some(me) = weak.upgrade() else { return };
+                let BackingLayout::Scoped(reader) = &me.backing else { return };
+                if !me.is_cancelled() && me.active_fg_reads.load(Ordering::SeqCst) == 0 {
+                    let cursor = me.cursor.load(Ordering::SeqCst);
+                    if cursor < total {
+                        let offset = me.logical_to_container_offset(cursor);
+                        let reader = reader.clone();
+                        drop(me);
+                        reader.look_ahead(offset).await;
+                    }
+                }
+                continue;
+            }
             if total == 0 || cur >= total {
                 tokio::select! {
                     _ = me.cancel_notify.notified() => return,
@@ -1419,6 +1545,14 @@ impl ContentSession {
         *self.readable.lock().unwrap() = None;
         *self.envelope.lock().unwrap() = None;
         Self::close_backing(&self.backing);
+    }
+}
+
+impl Drop for ContentSession {
+    fn drop(&mut self) {
+        if let Ok(Some(task)) = self.prefetch_task.get_mut().map(Option::take) {
+            task.abort();
+        }
     }
 }
 

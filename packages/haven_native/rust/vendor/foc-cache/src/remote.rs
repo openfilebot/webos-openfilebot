@@ -12,7 +12,7 @@ use foc_core::http_validation::{validate_piece_range_headers, validate_piece_res
 use foc_core::piece_cid::{parse_piece_cid_v2_or_null, PieceTreeHasher};
 use std::sync::Arc;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum FetchError {
     #[error("piece unavailable: {0}")]
     Unavailable(String),

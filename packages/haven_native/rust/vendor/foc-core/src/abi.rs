@@ -311,22 +311,16 @@ mod tests {
 
     #[test]
     fn decode_fixture() {
-        // fixtures copied from foc-local-first-android test resources if present
-        let candidates = [
-            "/root/workspace/foc-local-first-android/foc-cache/src/test/resources/calibration_getProvidersByProductType.hex",
-            "/root/workspace/foc-local-first-android/foc-cache/src/test/resources/mainnet_getProvidersByProductType.hex",
-        ];
-        let mut decoded = 0;
-        for path in candidates {
-            if let Ok(hex) = std::fs::read_to_string(path) {
-                let page = decode_providers_page(hex.trim()).unwrap();
-                assert!(!page.providers.is_empty(), "path={path}");
-                for p in &page.providers {
-                    assert!(p.service_url.starts_with("http"), "url={}", p.service_url);
-                }
-                decoded += 1;
+        // openfilebot/foc-local-first-android@ac95cb8213f56865ed15a11ba1134dea8af60077
+        // foc-cache/src/test/resources. Keep both provider pages mandatory.
+        for network in ["calibration", "mainnet"] {
+            let path = format!("tests/fixtures/{network}_getProvidersByProductType.hex");
+            let hex = std::fs::read_to_string(&path).unwrap();
+            let page = decode_providers_page(hex.trim()).unwrap();
+            assert!(!page.providers.is_empty(), "path={path}");
+            for p in &page.providers {
+                assert!(p.service_url.starts_with("http"), "url={}", p.service_url);
             }
         }
-        assert_eq!(decoded, 2);
     }
 }

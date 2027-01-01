@@ -570,16 +570,19 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "foc-cache"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "aes",
  "aes-gcm",
  "foc-core",
  "futures-util",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
+ "simple-dns",
+ "socket2",
  "thiserror 2.0.24",
  "tokio",
  "zeroize",
@@ -601,6 +604,7 @@ dependencies = [
  "foc-cache",
  "foc-core",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1868,6 +1872,15 @@ checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
 dependencies = [
  "digest",
  "rand_core 0.6.4",
+]
+
+[[package]]
+name = "simple-dns"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f30d76138b3705a799cdba3c859b3a8a8cfc861c6a391d807df0389df5c37730"
+dependencies = [
+ "bitflags",
 ]
 
 [[package]]

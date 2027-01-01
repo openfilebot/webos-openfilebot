@@ -327,6 +327,7 @@ fn free_bytes_at(path: &std::path::Path) -> Option<u64> {
         if let Ok(c) = std::ffi::CString::new(d.as_os_str().as_encoded_bytes()) {
             let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
             if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } == 0 {
+                // Both fields can be 32-bit on embedded Linux. Widen before multiplying.
                 return Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64));
             }
         }

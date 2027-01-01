@@ -201,6 +201,10 @@ impl FeeRangeSource {
         self.body_len - self.chunks as u64 * 16
     }
 
+    pub(crate) fn disable_retention(&mut self) {
+        self.max_chunks = 0;
+    }
+
     fn cache_get(&self, index: usize) -> Option<Arc<[u8]>> {
         let mut cache = self.opened.lock().unwrap();
         let pos = cache.order.iter().position(|(idx, _)| *idx == index)?;
@@ -211,6 +215,9 @@ impl FeeRangeSource {
     }
 
     fn cache_put(&self, index: usize, plain: Arc<[u8]>) {
+        if self.max_chunks == 0 {
+            return;
+        }
         let mut cache = self.opened.lock().unwrap();
         if let Some(pos) = cache.order.iter().position(|(idx, _)| *idx == index) {
             if let Some((_, old)) = cache.order.remove(pos) {
@@ -320,19 +327,23 @@ pub fn compute_chunks(envelope: &FeeEnvelope, body_len: u64) -> Result<usize, Fe
 
 /// Reads the envelope head with growing windows, like Dart `FeeSource.envelopeOf`.
 pub async fn envelope_of(source: &dyn RangeSource) -> Option<Result<FeeEnvelope, FeeError>> {
-    let total = source.length().await.ok()?;
+    probe_envelope(source).await.ok().flatten()
+}
+
+/// Scoped playback must distinguish missing ciphertext from a non-FEE file.
+pub(crate) async fn probe_envelope(
+    source: &dyn RangeSource,
+) -> Result<Option<Result<FeeEnvelope, FeeError>>, FetchError> {
+    let total = source.length().await?;
     let mut size: u64 = 4096;
     loop {
         let count = size.min(total).min(crate::fee::MAX_ENVELOPE_LEN as u64) as usize;
         if count == 0 {
-            return None;
+            return Ok(None);
         }
-        let head = match source.read_at(0, count).await {
-            Ok(h) => h,
-            Err(_) => return None,
-        };
+        let head = source.read_at(0, count).await?;
         match FeeEnvelope::parse(&head) {
-            Ok(env) => return Some(Ok(env)),
+            Ok(env) => return Ok(Some(Ok(env))),
             Err(FeeError::NotEnvelope(msg)) => {
                 let truncated = msg.contains("truncated");
                 if truncated
@@ -342,9 +353,9 @@ pub async fn envelope_of(source: &dyn RangeSource) -> Option<Result<FeeEnvelope,
                     size *= 4;
                     continue;
                 }
-                return None;
+                return Ok(None);
             }
-            Err(e) => return Some(Err(e)),
+            Err(e) => return Ok(Some(Err(e))),
         }
     }
 }

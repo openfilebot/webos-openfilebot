@@ -803,13 +803,11 @@ pub extern "C" fn foc_file_serve(
             }
         }
         let fid = file_handle as i64;
-        let mime = session.mime().to_string();
-        // start_prefetcher calls tokio::spawn, which requires a runtime context;
-        // foc_file_serve runs on a bare FFI thread, so hop onto the cache runtime.
-        runtime.block_on(async {
-            server.publish(fid, session.clone(), &mime);
-            session.start_prefetcher(Some(Arc::downgrade(&server)), fid);
-        });
+        // A foreign caller need not have a Tokio context. Bind the prefetch
+        // task to this cache without blocking the calling thread on its work.
+        let _guard = runtime.enter();
+        server.publish(fid, session.clone(), session.mime());
+        session.start_prefetcher(Some(Arc::downgrade(&server)), fid);
         let url = server.url_of(fid);
         set_out_bytes(url.into_bytes(), out_ptr, out_len).map_err(FfiError::from)
     }) {
@@ -1230,6 +1228,46 @@ mod tests {
         assert_eq!(foc_last_error_code(), MediaErrorCode::Cancelled as c_int);
         assert_eq!(foc_cache_free(cache), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn serve_cached_file_from_foreign_thread() {
+        use foc_cache::store::DiskStore;
+        use foc_core::piece_cid::compute_piece_cid_v2;
+
+        let dir = std::env::temp_dir().join(format!("foc-ffi-serve-{}", std::process::id()));
+        let data = vec![42u8; 8192];
+        let cid = compute_piece_cid_v2(&data);
+        DiskStore::open(&dir, 1024 * 1024, std::time::Duration::ZERO)
+            .unwrap()
+            .put(&cid, &data)
+            .unwrap();
+        let path = CString::new(dir.to_str().unwrap()).unwrap();
+        let cache = foc_cache_new(path.as_ptr(), 1);
+        let file = foc_file_reserve(cache);
+        assert!(file > 0);
+        let cid = CString::new(cid).unwrap();
+        let mime = CString::new("video/mp4").unwrap();
+        let mut locked = -1;
+        assert_eq!(
+            foc_file_prepare(
+                file, cid.as_ptr(), data.len() as u64, 0, 0,
+                mime.as_ptr(), std::ptr::null(), &mut locked,
+            ),
+            0
+        );
+        assert_eq!(locked, 0);
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0;
+        assert!(foc_file_serve(file, &mut ptr, &mut len) > 0);
+        let url = unsafe { std::slice::from_raw_parts(ptr, len) };
+        assert!(url.starts_with(b"http://127.0.0.1:"));
+        foc_free_bytes(ptr, len);
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        assert_eq!(foc_file_close(file), 0);
+        assert_eq!(foc_cache_free(cache), 0);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
