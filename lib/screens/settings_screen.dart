@@ -109,15 +109,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           return AnimatedContainer(
             duration: Motion.of(context, Motion.selection),
             height: 100,
+            margin: const EdgeInsets.only(bottom: Space.unit),
             padding: const EdgeInsets.symmetric(horizontal: 2.5 * Space.unit),
             decoration: BoxDecoration(
               color: switch (light) {
-                Light.off => Palette.glow.withValues(alpha: 0),
+                Light.off => Palette.panel,
                 Light.lit => Palette.glow,
                 Light.pressed => Palette.glowPressed,
               },
-              border: Border(
-                  bottom: BorderSide(width: 2, color: Palette.dust.withValues(alpha: 0.35))),
+              borderRadius: Space.controlCorners,
             ),
             child: Row(
               children: [

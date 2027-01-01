@@ -8,6 +8,7 @@ import '../domain/media_kind.dart';
 import '../remote/item_cursor.dart';
 import '../ui/copy.dart';
 import '../ui/look.dart';
+import '../ui/room_print.dart';
 import '../ui/selectable.dart';
 import 'door_screen.dart';
 import 'rooms/bill.dart';
@@ -173,10 +174,25 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: SizedBox(
-          width: 900,
-          child: Text(emptyRoom(kind, filtered: filtered),
-              textAlign: TextAlign.center, style: Lettering.body),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 490,
+              height: 340,
+              child: FittedBox(
+                child: SizedBox.fromSize(
+                  size: roomPlaces[kind]!.size,
+                  child: RoomPrint(kind: kind),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6 * Space.unit),
+            SizedBox(
+              width: 760,
+              child: Text(emptyRoom(kind, filtered: filtered), style: Lettering.body),
+            ),
+          ],
         ),
       );
 }

@@ -17,6 +17,7 @@ import 'package:haven_lgtv_openfilebot/screens/viewers/text_viewer.dart';
 import 'package:haven_lgtv_openfilebot/ui/copy.dart';
 import 'package:haven_lgtv_openfilebot/ui/look.dart';
 import 'package:haven_lgtv_openfilebot/ui/qr_code.dart';
+import 'package:haven_lgtv_openfilebot/ui/room_print.dart' show RoomPrint;
 import 'package:haven_lgtv_openfilebot/ui/selectable.dart';
 
 import '../support/fakes.dart';
@@ -147,6 +148,8 @@ void main() {
 
   testWidgets('every room is reached with the arrows and left with Back', (tester) async {
     await start(tester);
+    expect(find.byType(RoomPrint), findsNWidgets(5));
+    expect(find.byType(Selectable), findsNWidgets(9));
     for (final (kind, path) in [
       (MediaKind.video, <LogicalKeyboardKey>[]),
       (MediaKind.image, [right]),
@@ -390,6 +393,7 @@ void main() {
     expect(find.text('Nothing here yet'), findsNWidgets(5));
     await press(tester, ok);
     expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
+    expect(find.byType(RoomPrint), findsOneWidget);
     await press(tester, ok); // Back is selected, as there is nothing else.
     expect(find.byType(PlanScreen), findsOneWidget);
   });

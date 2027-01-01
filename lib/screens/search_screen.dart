@@ -269,7 +269,14 @@ class _RoomHeading extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           // The colour of the room, so results say where they came from.
-          Container(width: 36, height: 36, color: paintOf(kind).full),
+          Container(width: 36, height: 36, decoration: BoxDecoration(
+            shape: BoxShape.circle, color: switch (kind) {
+              MediaKind.video => const Color(0xffdb6552),
+              MediaKind.audio => const Color(0xff78b499),
+              MediaKind.image => const Color(0xff73b8bd),
+              MediaKind.document => const Color(0xffb4c5ea),
+              MediaKind.other => const Color(0xffe7a14f),
+            })),
           const SizedBox(width: 1.5 * Space.unit),
           Text(roomName(kind), style: Lettering.small.copyWith(fontWeight: FontWeight.w700)),
         ],
@@ -288,8 +295,8 @@ class _QueryLine extends StatelessWidget {
         child: Container(
           height: Space.target,
           alignment: Alignment.centerLeft,
-          decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(width: 4, color: Palette.dust))),
+          padding: const EdgeInsets.symmetric(horizontal: 2 * Space.unit),
+          decoration: const BoxDecoration(color: Palette.panel, borderRadius: Space.controlCorners),
           child: query.isEmpty
               ? Text('Search', style: Lettering.heading.copyWith(color: Palette.dust))
               // Reads from the end, so what was typed last is always in view.
@@ -382,11 +389,13 @@ class _Key extends StatelessWidget {
           width: _Pad._size,
           height: Space.target,
           alignment: Alignment.center,
-          color: switch (light) {
-            Light.off => Palette.dust.withValues(alpha: 0.12),
+          decoration: BoxDecoration(
+            borderRadius: Space.controlCorners,
+            color: switch (light) {
+            Light.off => Palette.panel,
             Light.lit => Palette.glow,
             Light.pressed => Palette.glowPressed,
-          },
+          }),
           child: Text(letter.toUpperCase(),
               style: Lettering.body.copyWith(
                   height: 1,

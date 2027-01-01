@@ -4,9 +4,10 @@ import '../domain/media_kind.dart';
 
 /// The app's colour palette.
 abstract final class Palette {
-  static const soot = Color(0xFF1E1517);
-  static const chalk = Color(0xFFF3EAE4);
-  static const dust = Color(0xFFCFC2BB);
+  static const soot = Color(0xFF101318);
+  static const panel = Color(0xFF242B35);
+  static const chalk = Color(0xFFFAF9F5);
+  static const dust = Color(0xFFC4CED9);
 
   /// "You are here", and nothing else. Never for branding, status or decoration.
   static const glow = Color(0xFFDDF56B);
@@ -14,11 +15,12 @@ abstract final class Palette {
   static const ink = soot;
   static const inkSoft = Color(0xFF4D4440);
 
-  static const wine = (full: Color(0xFF5B1F2E), night: Color(0xFF34141C));
-  static const moss = (full: Color(0xFF45481F), night: Color(0xFF282A14));
-  static const stone = (full: Color(0xFF57504B), night: Color(0xFF322E2C));
-  static const teal = (full: Color(0xFF1C4450), night: Color(0xFF12292F));
-  static const clay = (full: Color(0xFF4A3328), night: Color(0xFF2B1F19));
+  // Foreground inks from the five room prints, with deeper tones for recesses.
+  static const wine = (full: Color(0xFF301E32), night: Color(0xFF201521));
+  static const moss = (full: Color(0xFF223834), night: Color(0xFF132622));
+  static const stone = (full: Color(0xFF112C3C), night: Color(0xFF0B1D27));
+  static const teal = (full: Color(0xFF222E49), night: Color(0xFF141C2D));
+  static const clay = (full: Color(0xFF403034), night: Color(0xFF291F21));
 }
 
 typedef WallPaint = ({Color full, Color night});
@@ -33,6 +35,7 @@ WallPaint paintOf(MediaKind kind) => switch (kind) {
 
 /// Distances on the 1920×1080 canvas.
 abstract final class Space {
+  static const controlCorners = BorderRadius.all(Radius.circular(18));
   static const side = 96.0;
   static const edge = 54.0;
   static const unit = 12.0;
@@ -48,9 +51,9 @@ abstract final class Lettering {
   static const small = TextStyle(fontSize: 28, height: 1.3, color: Palette.dust);
   static const body = TextStyle(fontSize: 36, height: 1.4, color: Palette.chalk);
   static const heading =
-      TextStyle(fontSize: 48, height: 1.2, color: Palette.chalk, fontWeight: FontWeight.w700);
+      TextStyle(fontSize: 48, height: 1.2, letterSpacing: -0.8, color: Palette.chalk, fontWeight: FontWeight.w700);
   static const title =
-      TextStyle(fontSize: 72, height: 1.12, color: Palette.chalk, fontWeight: FontWeight.w700);
+      TextStyle(fontSize: 72, height: 1.12, letterSpacing: -1.4, color: Palette.chalk, fontWeight: FontWeight.w700);
   static const display =
       TextStyle(fontSize: 104, height: 1.05, color: Palette.chalk, fontWeight: FontWeight.w700);
 

@@ -46,7 +46,7 @@ class DocumentIndex extends StatelessWidget {
   final void Function(int index) onOpen;
 
   /// Paper by moonlight. White paper this size would light up the room.
-  static const _paper = Color(0xFF909695);
+  static const _paper = Color(0xFFB4C5E0);
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +97,13 @@ class DocumentIndex extends StatelessWidget {
               Expanded(
                 child: Container(
                   height: 780,
-                  color: _paper,
+                  decoration: const BoxDecoration(
+                    color: _paper,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(18), topRight: Radius.circular(66),
+                      bottomLeft: Radius.circular(18), bottomRight: Radius.circular(18),
+                    ),
+                  ),
                   padding: const EdgeInsets.all(4 * Space.unit),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -237,12 +243,18 @@ class TableRowLine extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedContainer(
         duration: Motion.of(context, Motion.selection),
         padding: const EdgeInsets.symmetric(horizontal: 2 * Space.unit),
-        color: (pressed ? Palette.glowPressed : Palette.glow).withValues(alpha: lit ? 1 : 0),
+        decoration: BoxDecoration(
+          borderRadius: Space.controlCorners,
+          color: (pressed ? Palette.glowPressed : Palette.glow).withValues(alpha: lit ? 1 : 0),
+        ),
         child: Row(
           children: [
             for (final (index, cell) in cells.indexed)
               if (cell.width == null)
-                Expanded(child: _cell(cell.text, isMain: index == 0))
+                Expanded(child: Padding(
+                  padding: EdgeInsets.only(right: index < cells.length - 1 ? 2 * Space.unit : 0),
+                  child: _cell(cell.text, isMain: index == 0),
+                ))
               else
                 SizedBox(width: cell.width, child: _cell(cell.text, isMain: false)),
           ],

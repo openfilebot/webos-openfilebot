@@ -129,6 +129,7 @@ class TvButton extends StatelessWidget {
     required this.onPressed,
     this.glyph,
     this.showsLabel = true,
+    this.quiet = false,
     this.focusNode,
     this.autofocus = false,
     this.isOn,
@@ -141,6 +142,8 @@ class TvButton extends StatelessWidget {
 
   /// False for a button whose symbol is enough. The label is still read aloud.
   final bool showsLabel;
+  /// For the home toolbar: keep the full target, reveal the fill on focus.
+  final bool quiet;
   final FocusNode? focusNode;
   final bool autofocus;
 
@@ -169,14 +172,15 @@ class TvButton extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: Space.target),
             padding: EdgeInsets.symmetric(horizontal: showsLabel ? 30 : 20),
             decoration: BoxDecoration(
+              borderRadius: quiet ? BorderRadius.circular(42) : Space.controlCorners,
               color: switch (light) {
-                Light.off => Palette.glow.withValues(alpha: 0),
+                Light.off => quiet ? Palette.glow.withValues(alpha: 0) : Palette.panel,
                 Light.lit => Palette.glow,
                 Light.pressed => Palette.glowPressed,
               },
               border: Border.all(
                 width: 2,
-                color: lit ? Palette.glow : Palette.dust.withValues(alpha: 0.45),
+                color: lit ? Palette.glow : Palette.dust.withValues(alpha: quiet ? 0 : 0.24),
               ),
             ),
             child: Row(

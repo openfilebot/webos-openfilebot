@@ -2,8 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
-import '../domain/media_kind.dart';
-
 /// Symbols drawn from straight lines and simple curves, like the plan itself.
 enum Glyph {
   back,
@@ -130,80 +128,4 @@ class _GlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlyphPainter old) => glyph != old.glyph || color != old.color;
-}
-
-/// The furniture of a room on the plan: one piece for every item, solid when it opens for you.
-class Furniture extends StatelessWidget {
-  const Furniture({super.key, required this.kind, required this.opens, required this.color});
-
-  final MediaKind kind;
-
-  /// One entry per item, in the room's own order.
-  final List<bool> opens;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        size: Size.infinite,
-        painter: _FurniturePainter(kind, opens, color),
-      );
-}
-
-class _FurniturePainter extends CustomPainter {
-  const _FurniturePainter(this.kind, this.opens, this.color);
-
-  final MediaKind kind;
-  final List<bool> opens;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final (piece, gap) = switch (kind) {
-      MediaKind.video => (const Size(34, 34), 14.0), // Seats
-      MediaKind.audio => (const Size(14, 72), 8.0), // Spines
-      MediaKind.image => (const Size(54, 40), 14.0), // Frames
-      MediaKind.document => (const Size(32, 42), 12.0), // Sheets
-      MediaKind.other => (const Size(34, 34), 12.0), // Boxes
-    };
-    final across = ((size.width + gap) / (piece.width + gap)).floor();
-    final down = ((size.height + gap) / (piece.height + gap)).floor();
-    if (across < 1 || down < 1) return;
-    final solid = Paint()..color = color;
-    final outline = Paint()
-      ..color = color.withValues(alpha: 0.5)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    final shown = min(opens.length, across * down);
-    for (var i = 0; i < shown; i++) {
-      final at = Offset(
-          (i % across) * (piece.width + gap), (i ~/ across) * (piece.height + gap));
-      _piece(canvas, at & piece, opens[i] ? solid : outline, opens[i]);
-    }
-  }
-
-  void _piece(Canvas canvas, Rect box, Paint paint, bool solid) {
-    final area = solid ? box : box.deflate(1);
-    switch (kind) {
-      case MediaKind.video: // A back and a seat, seen from the front.
-        canvas
-          ..drawRect(Rect.fromLTRB(area.left + 5, area.top, area.right - 5, area.top + 18), paint)
-          ..drawRect(Rect.fromLTRB(area.left, area.top + 22, area.right, area.bottom), paint);
-      case MediaKind.document: // A sheet with one corner folded.
-        canvas.drawPath(
-            Path()
-              ..moveTo(area.left, area.top)
-              ..lineTo(area.right - 10, area.top)
-              ..lineTo(area.right, area.top + 10)
-              ..lineTo(area.right, area.bottom)
-              ..lineTo(area.left, area.bottom)
-              ..close(),
-            paint);
-      case MediaKind.audio || MediaKind.image || MediaKind.other:
-        canvas.drawRect(area, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_FurniturePainter old) =>
-      kind != old.kind || color != old.color || !identical(opens, old.opens);
 }
