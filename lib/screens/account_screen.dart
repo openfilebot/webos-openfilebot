@@ -126,6 +126,21 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 }
 
+class _AccountHeader extends StatelessWidget {
+  const _AccountHeader(this.method);
+
+  final String method;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          const BackButtonLine(autofocus: true),
+          const SizedBox(width: 3 * Space.unit),
+          Semantics(header: true, child: Text(method, style: Lettering.heading)),
+        ],
+      );
+}
+
 class _SignedIn extends StatelessWidget {
   const _SignedIn({required this.session});
 
@@ -137,23 +152,34 @@ class _SignedIn extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const BackButtonLine(autofocus: true),
-        const Spacer(),
-        const Text('Signed in', style: Lettering.body),
-        const SizedBox(height: Space.unit),
-        Text(session.walletName,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.display),
-        const SizedBox(height: Space.unit),
-        Text(shortAddress(session.address), style: Lettering.heading),
-        const SizedBox(height: 4 * Space.unit),
-        const SizedBox(
-          width: 1200,
-          child: Text(
-              'Everything your wallet is a member of is open to you on this TV. Signing out removes '
-              'every key this TV holds.',
-              style: Lettering.body),
+        const _AccountHeader('Signed in · Phone'),
+        Expanded(
+          child: Row(
+            children: [
+              const CustomPaint(size: Size.square(480), painter: _ConnectedPrint()),
+              const SizedBox(width: 8 * Space.unit),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(session.walletName,
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: Lettering.title),
+                    const SizedBox(height: Space.unit),
+                    Text(shortAddress(session.address),
+                        style: Lettering.heading.copyWith(color: const Color(0xff9ac8af))),
+                    const SizedBox(height: 4 * Space.unit),
+                    const Text('Everything your wallet is a member of is open to you on this TV.',
+                        style: Lettering.body),
+                    const SizedBox(height: 2 * Space.unit),
+                    Text('Signing out removes every key this TV holds.',
+                        style: Lettering.body.copyWith(color: const Color(0xffffbc99))),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 4 * Space.unit),
         Wrap(
           spacing: 2 * Space.unit,
           runSpacing: 2 * Space.unit,
@@ -166,10 +192,36 @@ class _SignedIn extends StatelessWidget {
             TvButton(label: 'Sign out', onPressed: () => unawaited(wallet.signOut())),
           ],
         ),
-        const Spacer(),
       ],
     );
   }
+}
+
+/// A paired phone and display. No account data is used in the drawing.
+class _ConnectedPrint extends CustomPainter {
+  const _ConnectedPrint();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint();
+    void box(Rect rect, double radius, Color color) => canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(radius)), ink..color = color);
+    canvas.drawCircle(const Offset(240, 240), 238, ink..color = Palette.moss.night);
+    const mint = Color(0xff9ac8af);
+    box(const Rect.fromLTWH(66, 110, 354, 214), 20, mint);
+    box(const Rect.fromLTWH(80, 124, 326, 186), 9, Palette.soot);
+    box(const Rect.fromLTWH(167, 340, 152, 12), 6, mint);
+    box(const Rect.fromLTWH(103, 204, 116, 200), 20, Palette.moss.night);
+    box(const Rect.fromLTWH(110, 211, 102, 186), 16, const Color(0xfff7cd8e));
+    box(const Rect.fromLTWH(120, 221, 82, 166), 8, Palette.soot);
+    box(const Rect.fromLTWH(141, 370, 40, 6), 3, Palette.chalk);
+    for (var i = 0; i < 3; i++) {
+      canvas.drawCircle(Offset(250 + 35.0 * i, 217), 9, ink..color = mint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConnectedPrint oldDelegate) => false;
 }
 
 class _DeviceSignedIn extends StatefulWidget {
@@ -201,22 +253,27 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const BackButtonLine(autofocus: true),
+        const _AccountHeader('Signed in · This TV'),
         Expanded(
           child: Row(
             children: [
-              SizedBox.square(
-                dimension: 520,
-                child: QrPicture(data: 'ethereum:${widget.address}', size: 520),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 520,
+                    child: QrPicture(data: 'ethereum:${widget.address}', size: 520),
+                  ),
+                  const SizedBox(height: Space.unit),
+                  const Text('TV wallet address', style: Lettering.small),
+                ],
               ),
-              const SizedBox(width: 8 * Space.unit),
+              const SizedBox(width: 4 * Space.unit),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Signed in · This TV', style: Lettering.heading),
-                    const SizedBox(height: Space.unit),
                     Text(
                       '${widget.address.substring(0, 22)}\n${widget.address.substring(22)}',
                       style: Lettering.body.copyWith(fontFeatures: Lettering.steady),
@@ -231,10 +288,10 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
                       style: Lettering.small,
                     ),
                     const SizedBox(height: Space.unit),
-                    const Text(
+                    Text(
                       'Keep only what you need for watching here: webOS has no hardware key '
                       'store, so anyone with full system access to this TV could extract the key.',
-                      style: Lettering.small,
+                      style: Lettering.small.copyWith(color: const Color(0xffffbc99)),
                     ),
                   ],
                 ),
@@ -247,7 +304,7 @@ class _DeviceSignedInState extends State<_DeviceSignedIn> {
           Text(
             'Remove this TV’s wallet key from the TV? Without the 12 recovery words, '
             'any tokens at ${shortAddress(widget.address)} cannot be reached again.',
-            style: Lettering.small.copyWith(color: Palette.chalk),
+            style: Lettering.body.copyWith(color: const Color(0xffffbc99)),
           ),
           const SizedBox(height: 2 * Space.unit),
           Wrap(

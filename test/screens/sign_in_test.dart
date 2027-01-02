@@ -24,7 +24,7 @@ class _Phone extends ChangeNotifier implements Wallet {
   @override
   bool get hasDeviceWallet => false;
   @override
-  WalletSession? get session => null;
+  WalletSession? session;
   @override
   Future<PairingOffer> offer() async => PairingOffer(
     uri: 'synthetic non-pairing display fixture',
@@ -39,6 +39,66 @@ class _Phone extends ChangeNotifier implements Wallet {
 }
 
 void main() {
+  for (final device in [false, true]) {
+    testWidgets('signed-in ${device ? "TV" : "phone"} keeps identity and warnings visible',
+        (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name = 'Northern Coast Family Membership Wallet';
+      final phone = _Phone()
+        ..session = WalletSession(
+          topic: 'fixture',
+          symKey: Uint8List(0),
+          accounts: const ['eip155:1:$member'],
+          methods: const [],
+          expiresAt: DateTime.utc(2040),
+          walletName: name,
+        );
+      final services = fakeServices(wallet: device ? FakeWallet(member, true) : phone);
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(WidgetsApp(
+        color: const Color(0xff101318),
+        navigatorKey: nav,
+        home: const SizedBox(),
+        pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+          settings: settings,
+          pageBuilder: (context, _, _) => builder(context),
+        ),
+      ));
+      unawaited(nav.currentState!.push(PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => ServicesScope(services: services, child: const AccountScreen()),
+      )));
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Back');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, device ? 'Check balances' : 'Add tokens');
+      if (device) {
+        expect(find.text('Signed in · This TV'), findsOneWidget);
+        expect(find.textContaining('no hardware key store'), findsOneWidget);
+        expect(tester.getSize(find.byType(QrPicture)), const Size.square(520));
+        await tester.tap(find.text('Remove TV wallet'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('cannot be reached again'), findsOneWidget);
+        await tester.tap(find.text('Keep wallet'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.text('Check balances'), findsOneWidget);
+        expect(services.wallet.isDevice, isTrue);
+      } else {
+        expect(find.text('Signed in · Phone'), findsOneWidget);
+        expect(tester.widget<Text>(find.text(name)).maxLines, 2);
+        expect(find.textContaining('Signing out removes every key'), findsOneWidget);
+        expect(find.textContaining(member), findsNothing);
+        expect(find.byType(QrPicture), findsNothing);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountScreen), findsNothing);
+    });
+  }
+
   testWidgets('sign-in keeps a way back with or without phone support', (tester) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
