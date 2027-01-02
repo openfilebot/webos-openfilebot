@@ -11,6 +11,7 @@ import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/core/errors.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
 import 'package:haven_lgtv_openfilebot/remote/item_cursor.dart';
+import 'package:haven_lgtv_openfilebot/screens/add_tokens_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/pin_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/plan_screen.dart';
 import 'package:haven_lgtv_openfilebot/screens/room_screen.dart';
@@ -25,7 +26,7 @@ import 'package:haven_lgtv_openfilebot/ui/selectable.dart';
 import '../support/fakes.dart';
 
 /// An index row for a members-only film: two tokens of `community` open it.
-Map<String, Object?> sealedRow(String title) {
+Map<String, Object?> sealedRow(String title, {String contract = community}) {
   final row = indexRow(title, 1);
   (row['attributes'] as List).add({
     'name': 'gate',
@@ -33,7 +34,7 @@ Map<String, Object?> sealedRow(String title) {
     'value': jsonEncode({
       'version': 3,
       'chain': 'EthMainnet',
-      'tokenAddress': community,
+      'tokenAddress': contract,
       'threshold': '2000000000000000000',
       'epoch': 670,
       'encryptedAesKey': 'AAAA',
@@ -768,6 +769,37 @@ void main() {
     check();
     await press(tester, left);
     check();
+  });
+
+  testWidgets('the token picker scrolls to the last community and keeps its recipient distinct',
+      (tester) async {
+    final services = await start(tester, rows: [
+      for (var i = 1; i <= 12; i++)
+        sealedRow('Sample $i', contract: '0x${i.toString().padLeft(40, '0')}'),
+    ]);
+    final wallet = services.wallet as FakeWallet;
+    wallet.address = member;
+    final last = services.library.communities.last;
+    final nav = Navigator.of(tester.element(find.byType(PlanScreen)));
+    unawaited(nav.push(PageRouteBuilder<void>(
+      pageBuilder: (_, _, _) => ServicesScope(services: services, child: const AddTokensScreen()),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('12 communities'), findsOneWidget);
+    await press(tester, down, 11);
+    expect(find.textContaining(last.gate.contract).hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(ok);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<QrPicture>(find.byType(QrPicture)).data, last.depositLink(member));
+    expect(find.text('Send to, on Ethereum only'), findsOneWidget);
+    expect(find.text('Token contract · Do not send here'), findsOneWidget);
+    await tester.tap(find.text('Another community'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.text('Which community?'), findsOneWidget);
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('creating a TV wallet shows 12 recovery words once, then its deposit QR',

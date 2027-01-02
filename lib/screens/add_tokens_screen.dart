@@ -157,15 +157,18 @@ class _Choose extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const BackButtonLine(),
-        const SizedBox(height: 3 * Space.unit),
-        const Text('Which community?', style: Lettering.title),
-        const SizedBox(height: Space.unit),
-        const SizedBox(
-          width: 1400,
-          child: Text('Each one asks for its own token.', style: Lettering.body),
+        Row(
+          children: [
+            BackButtonLine(autofocus: communities.isEmpty),
+            const SizedBox(width: 3 * Space.unit),
+            const Expanded(child: Text('Which community?', style: Lettering.heading)),
+            if (communities.isNotEmpty)
+              Text(counted(communities.length, 'community', 'communities'), style: Lettering.small),
+          ],
         ),
-        const SizedBox(height: 4 * Space.unit),
+        const SizedBox(height: 2 * Space.unit),
+        const Text('Each one asks for its own token.', style: Lettering.body),
+        const SizedBox(height: 2 * Space.unit),
         if (communities.isEmpty)
           Expanded(
             child: Center(
@@ -177,11 +180,11 @@ class _Choose extends StatelessWidget {
           )
         else
           Expanded(
-            child: Column(
-              children: [
-                for (final (index, community) in communities.indexed)
-                  _row(community, services, first: index == 0),
-              ],
+            child: ListView.builder(
+              padding: EdgeInsets.zero,
+              itemExtent: 120,
+              itemCount: communities.length,
+              itemBuilder: (_, index) => _row(communities[index], services, first: index == 0),
             ),
           ),
       ],
@@ -200,16 +203,15 @@ class _Choose extends StatelessWidget {
         final lit = light != Light.off;
         return AnimatedContainer(
           duration: Motion.of(context, Motion.selection),
-          height: 120,
+          margin: const EdgeInsets.only(bottom: Space.unit),
           padding: const EdgeInsets.symmetric(horizontal: 2.5 * Space.unit),
           decoration: BoxDecoration(
             color: switch (light) {
-              Light.off => Palette.glow.withValues(alpha: 0),
+              Light.off => Palette.panel,
               Light.lit => Palette.glow,
               Light.pressed => Palette.glowPressed,
             },
-            border: Border(
-                bottom: BorderSide(width: 2, color: Palette.dust.withValues(alpha: 0.35))),
+            borderRadius: Space.controlCorners,
           ),
           child: Row(
             children: [
@@ -286,13 +288,19 @@ class _DepositViewState extends State<_DepositView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const BackButtonLine(autofocus: true),
-            const SizedBox(height: 3 * Space.unit),
+            const Row(
+              children: [
+                BackButtonLine(autofocus: true),
+                SizedBox(width: 3 * Space.unit),
+                Text('Add tokens', style: Lettering.heading),
+              ],
+            ),
+            const SizedBox(height: 2 * Space.unit),
             Expanded(
               child: Row(
                 children: [
                   SizedBox.square(dimension: 520, child: QrPicture(data: _deposit.link, size: 520)),
-                  const SizedBox(width: 8 * Space.unit),
+                  const SizedBox(width: 5 * Space.unit),
                   Expanded(child: _facts(community)),
                 ],
               ),
@@ -336,7 +344,7 @@ class _DepositViewState extends State<_DepositView> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(name, style: Lettering.heading),
+        Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Lettering.heading),
         const SizedBox(height: Space.unit),
         Text(
           decimals == null
@@ -347,20 +355,32 @@ class _DepositViewState extends State<_DepositView> {
         const SizedBox(height: 2 * Space.unit),
         Row(
           children: [
-            const PassingLight(),
+            const PassingLight(width: 168),
             const SizedBox(width: 2 * Space.unit),
             Flexible(child: Text(progress, style: Lettering.small)),
           ],
         ),
         const SizedBox(height: 3 * Space.unit),
-        Text('Send to, on ${gate.chain.label} only', style: Lettering.small),
-        const SizedBox(height: 4),
-        Text(
-          '${_deposit.owner.substring(0, 20)}\n${_deposit.owner.substring(20)}',
-          style: Lettering.body.copyWith(fontFeatures: Lettering.steady),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          decoration: BoxDecoration(color: Palette.moss.night, borderRadius: Space.controlCorners),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Send to, on ${gate.chain.label} only',
+                  style: Lettering.small.copyWith(color: const Color(0xff9ac8af))),
+              const SizedBox(height: 4),
+              Text(
+                '${_deposit.owner.substring(0, 20)}\n${_deposit.owner.substring(20)}',
+                style: Lettering.body.copyWith(fontFeatures: Lettering.steady),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 2 * Space.unit),
-        const Text('Token', style: Lettering.small),
+        Text('Token contract · Do not send here',
+            style: Lettering.small.copyWith(color: const Color(0xffffbc99))),
         const SizedBox(height: 4),
         Text(
           '${gate.contract.substring(0, 20)}\n${gate.contract.substring(20)}',
@@ -369,7 +389,7 @@ class _DepositViewState extends State<_DepositView> {
         if (gate.chain.isTestnet) ...[
           const SizedBox(height: 2 * Space.unit),
           Text('${gate.chain.label} is a test network. Send test tokens only.',
-              style: Lettering.small.copyWith(color: Palette.chalk)),
+              style: Lettering.small.copyWith(color: const Color(0xffffbc99))),
         ],
       ],
     );
@@ -391,7 +411,10 @@ class _Arrived extends StatelessWidget {
       children: [
         const BackButtonLine(),
         const Spacer(),
-        const Text('You’re in', style: Lettering.title),
+        Semantics(
+          liveRegion: true,
+          child: Text('You’re in', style: Lettering.title.copyWith(color: const Color(0xff9ac8af))),
+        ),
         const SizedBox(height: 2 * Space.unit),
         SizedBox(
           width: 1400,
