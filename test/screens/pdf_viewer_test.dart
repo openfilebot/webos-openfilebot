@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,17 +6,23 @@ import 'package:haven_lgtv_openfilebot/content/content_service.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/pdf_viewer.dart';
 import 'package:haven_lgtv_openfilebot/ui/look.dart';
+import 'package:haven_lgtv_openfilebot/ui/signs.dart';
 import 'package:haven_native/pdfium.dart';
 
 import '../support/fakes.dart' as fixtures;
 
 class _Pages implements ContentFile {
+  _Pages({this.count = 45, this.size = (width: 300.0, height: 100.0)});
+
+  final int count;
+  final PdfPageSize size;
+
   @override
   final item = fixtures.item('Panorama', kind: MediaKind.document, mime: 'application/pdf');
 
   @override
   Future<List<PdfPageSize>> openPdf({required int limit}) async =>
-      List.filled(45, (width: 300.0, height: 100.0));
+      List.filled(count, size);
 
   @override
   Future<PdfBitmap> drawPdfPage(int page, {required int width}) async =>
@@ -29,6 +36,40 @@ class _Pages implements ContentFile {
 }
 
 void main() {
+  testWidgets('a tall single sheet tracks remote and wheel scrolling without page buttons',
+      (tester) async {
+    final file = _Pages(count: 1, size: (width: 620.0, height: 940.0));
+    await tester.pumpWidget(WidgetsApp(
+      color: Palette.soot,
+      onGenerateRoute: (_) => PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => Stage(child: PdfViewer(file: file)),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    PositionBar rail() => tester.widget<PositionBar>(find.byType(PositionBar));
+    expect(find.bySemanticsLabel('Next page'), findsNothing);
+    expect(find.bySemanticsLabel('Previous page'), findsNothing);
+    expect(find.textContaining('Up / Down to scroll'), findsOneWidget);
+    expect(rail().first, 0);
+    expect(rail().total, 1880);
+    expect(rail().shown, 860);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(rail().first, 150);
+    await tester.sendEventToBinding(PointerScrollEvent(
+      position: tester.getCenter(find.byType(PdfViewer)),
+      scrollDelta: const Offset(0, 120),
+    ));
+    await tester.pump();
+    expect(rail().first, 300);
+    await tester.tap(find.text('Whole page'), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(find.byType(PositionBar), findsNothing);
+    expect(find.text('OK for column width'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('wide pages fit and number entry only turns on confirmation', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     await tester.pumpWidget(WidgetsApp(

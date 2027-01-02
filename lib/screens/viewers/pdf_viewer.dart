@@ -91,6 +91,8 @@ class _PdfViewerState extends State<PdfViewer> {
 
   double get _lowest => (_sizeOf(_index).height - _height).clamp(0, double.infinity).toDouble();
 
+  bool get _scrollable => !_whole && _lowest > 0;
+
   /// Draws this page and then the next, and lets go of the others.
   void _prepare() {
     final near = {_index, _index + 1, _index - 1};
@@ -247,7 +249,7 @@ class _PdfViewerState extends State<PdfViewer> {
 
   Widget _reader(List<PdfPageSize>? pages) {
     return ColoredBox(
-      color: Palette.soot,
+      color: Palette.teal.night,
       child: SafeFrame(
         child: Column(
           children: [
@@ -260,17 +262,39 @@ class _PdfViewerState extends State<PdfViewer> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(widget.file.item.title,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
-                      if (pages != null && pages.length > 1)
-                        const Text('Type a page number',
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.body),
+                      if (pages != null)
+                        Text([
+                          if (_scrollable) 'Up / Down to scroll',
+                          if (pages.length > 1) 'Type a page number',
+                          if (!_scrollable || pages.length == 1)
+                            _whole ? 'OK for column width' : 'OK for whole page',
+                        ].join('  ·  '),
                             maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
                     ],
                   ),
                 ),
                 const SizedBox(width: 3 * Space.unit),
-                if (pages != null) ...[
-                  Text('Page ${_index + 1} of ${pages.length}',
-                      style: Lettering.small.copyWith(fontFeatures: Lettering.steady)),
+                if (pages != null && pages.length > 1) ...[
+                  Column(
+                    children: [
+                      Text('Page ${_index + 1} of ${pages.length}',
+                          style: Lettering.small.copyWith(fontFeatures: Lettering.steady)),
+                      const SizedBox(height: Space.unit),
+                      SizedBox(
+                        width: 180,
+                        height: 8,
+                        child: ColoredBox(
+                          color: Palette.chalk.withValues(alpha: 0.16),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: ((_index + 1) / pages.length).clamp(0.06, 1.0),
+                            child: const ColoredBox(color: Palette.dust),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(width: 3 * Space.unit),
                   TvButton(
                       label: 'Previous page',
@@ -284,9 +308,10 @@ class _PdfViewerState extends State<PdfViewer> {
                       showsLabel: false,
                       onPressed: () => _turn(1)),
                   const SizedBox(width: Space.unit),
+                ],
+                if (pages != null)
                   TvButton(
                       label: _whole ? 'Column width' : 'Whole page', onPressed: _toggleWhole),
-                ],
               ],
             ),
             const Spacer(),
@@ -320,8 +345,12 @@ class _PdfViewerState extends State<PdfViewer> {
     final number = int.parse(_digits);
     return Positioned(
       bottom: 2 * Space.unit,
-      child: ColoredBox(
-        color: Palette.soot,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Palette.teal.night,
+          borderRadius: Space.controlCorners,
+          border: Border.all(color: Palette.dust),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           child: Text(
@@ -349,6 +378,7 @@ class _PdfViewerState extends State<PdfViewer> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          if (_scrollable) const SizedBox(width: _barGap + _barWidth),
           ClipRect(
             child: SizedBox(
               width: size.width,
@@ -379,12 +409,12 @@ class _PdfViewerState extends State<PdfViewer> {
               ),
             ),
           ),
-          const SizedBox(width: _barGap),
-          PositionBar(
-            first: _index + (_lowest == 0 ? 0.0 : _down / _lowest * 0.99),
-            shown: 1,
-            total: _pages!.length.toDouble(),
-          ),
+          // Page number lives in the header. This rail tracks only the
+          // visible portion of the sheet, even in a one-page document.
+          if (_scrollable) ...[
+            const SizedBox(width: _barGap),
+            PositionBar(first: _down, shown: _height, total: size.height),
+          ],
         ],
       ),
     );
