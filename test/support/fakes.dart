@@ -285,6 +285,7 @@ final class FakeFile implements ContentFile {
 final class FakeArkiv implements ArkivClient {
   FakeArkiv(this.rows);
 
+  Completer<void>? pending;
   List<Map<String, Object?>> rows;
   bool offline = false;
 
@@ -294,6 +295,7 @@ final class FakeArkiv implements ArkivClient {
   @override
   Future<ArkivPage> query(String query,
           {int limit = 100, int offset = 0, bool fresh = false}) async {
+    if (pending case final gate?) await gate.future;
     if (offline) throw StateError('Offline');
     return (rows: offset == 0 ? rows : const <Map<String, Object?>>[], headBlock: 1000);
   }

@@ -155,13 +155,67 @@ class _TopLine extends StatelessWidget {
             ),
             if (onToggle != null) ...[
               const SizedBox(width: 3 * Space.unit),
-              TvButton(
-                label: openOnly ? 'Open to me' : 'Everything',
-                isOn: openOnly,
-                onPressed: onToggle,
-              ),
+              _RoomFilter(openOnly: openOnly, onToggle: onToggle!),
             ],
           ],
+        ),
+      );
+}
+
+/// One remote stop, with direct pointer selection of either option.
+class _RoomFilter extends StatelessWidget {
+  const _RoomFilter({required this.openOnly, required this.onToggle});
+
+  final bool openOnly;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) => Selectable(
+        label: 'Show only items open to me',
+        isOn: openOnly,
+        onPressed: onToggle,
+        builder: (context, light) => AnimatedContainer(
+          duration: Motion.of(context, Motion.selection),
+          height: Space.target,
+          decoration: const BoxDecoration(color: Palette.soot, borderRadius: Space.controlCorners),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: Space.controlCorners,
+            border: Border.all(
+              width: 5,
+              color: switch (light) {
+                Light.off => const Color(0x00000000),
+                Light.lit => Palette.glow,
+                Light.pressed => Palette.glowPressed,
+              },
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _option('Everything', !openOnly),
+              _option('Open to me', openOnly),
+            ],
+          ),
+        ),
+      );
+
+  Widget _option(String label, bool selected) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        // Let the outer Selectable handle presses on the other option.
+        onTap: selected ? () {} : null,
+        child: Container(
+          margin: const EdgeInsets.all(8),
+          alignment: Alignment.center,
+          width: 236,
+          decoration: BoxDecoration(
+            color: selected ? Palette.chalk : Palette.soot,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Text(label, style: Lettering.small.copyWith(
+            color: selected ? Palette.ink : Palette.dust,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+          )),
         ),
       );
 }
@@ -171,6 +225,15 @@ class _Empty extends StatelessWidget {
 
   final MediaKind kind;
   final bool filtered;
+
+  String _message(BuildContext context) {
+    final library = ServicesScope.of(context).library;
+    if (library.isLoading) return 'Loading the library…';
+    if (library.error != null && !library.hasLoaded) {
+      return 'Could not load the library. Go back and choose Refresh to try again.';
+    }
+    return emptyRoom(kind, filtered: filtered);
+  }
 
   @override
   Widget build(BuildContext context) => Center(
@@ -190,7 +253,10 @@ class _Empty extends StatelessWidget {
             const SizedBox(width: 6 * Space.unit),
             SizedBox(
               width: 760,
-              child: Text(emptyRoom(kind, filtered: filtered), style: Lettering.body),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(_message(context), style: Lettering.body),
+              ),
             ),
           ],
         ),

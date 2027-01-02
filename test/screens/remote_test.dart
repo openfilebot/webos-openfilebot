@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
@@ -581,6 +582,40 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.byType(PinScreen), findsNothing);
+  });
+
+  testWidgets('room filter shows both choices and stays one remote stop', (tester) async {
+    await start(tester, rows: [sealedRow('Private film')]);
+    await press(tester, ok);
+    await press(tester, up);
+    await press(tester, right);
+    await press(tester, ok);
+    final empty = find.text(emptyRoom(MediaKind.video, filtered: true));
+    expect(empty, findsOneWidget);
+    await tester.tap(find.text('Open to me'));
+    await tester.pumpAndSettle();
+    expect(empty, findsOneWidget);
+    await tester.tap(find.text('Everything'));
+    await tester.pumpAndSettle();
+    expect(find.text('Private film'), findsOneWidget);
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
+
+  testWidgets('a failed first load is not an empty room', (tester) async {
+    final index = FakeArkiv([])..offline = true;
+    final services = await start(tester, index: index);
+    await press(tester, ok);
+    expect(find.textContaining('Could not load the library'), findsOneWidget);
+    index.offline = false;
+    index.pending = Completer<void>();
+    final refresh = services.library.load(fresh: true);
+    await tester.pump();
+    expect(find.text('Loading the library…'), findsOneWidget);
+    index.pending!.complete();
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
   });
 
   testWidgets('an empty library is explained', (tester) async {
