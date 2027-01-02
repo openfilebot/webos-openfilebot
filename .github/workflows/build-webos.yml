@@ -100,3 +100,45 @@ jobs:
           name: haven-lgtv-openfilebot-ipk
           path: build/webos/arm/release/ipk/*.ipk
           if-no-files-found: error
+
+  # Full release runs (tag pushes only): the IPK built by the `ipk` job above is
+  # published as a GitHub Release asset, mirroring openfilebot/googlebook-openfilebot.
+  # Needs `contents: write` for the `gh` CLI.
+  release:
+    needs: ipk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      # `gh` needs a git checkout to resolve the repository.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the IPK
+        uses: actions/download-artifact@v4
+        with:
+          name: haven-lgtv-openfilebot-ipk
+          path: ipks
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la ipks
+          {
+            echo "LG webOS IPK built by GitHub Actions."
+            echo
+            echo "IPK:"
+            for IPK in ipks/*.ipk; do
+              echo "- \`$(basename "$IPK")\` sha256 \`$(sha256sum "$IPK" | cut -d' ' -f1)\`"
+            done
+          } > release-notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" ipks/*.ipk --clobber
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md ipks/*.ipk
+          fi
