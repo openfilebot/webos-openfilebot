@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/playback.dart';
+import 'package:haven_lgtv_openfilebot/screens/viewers/time_line.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/video_viewer.dart';
 import 'package:haven_lgtv_openfilebot/state/settings.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -99,6 +101,55 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(find.text('Play'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('video controls distinguish hover, seek and Back', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final original = VideoPlayerPlatform.instance;
+    final player = _Player();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => VideoPlayerPlatform.instance = original);
+    final services = fakeServices();
+    await tester.pumpWidget(WidgetsApp(
+      color: const Color(0xff000000),
+      home: ServicesScope(
+        services: services,
+        child: VideoViewer(file: FakeFile(item('Coastal light')), startAt: Duration.zero),
+      ),
+      pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+        settings: settings,
+        pageBuilder: (context, _, _) => builder(context),
+      ),
+    ));
+    await tester.pump();
+    player.ready();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Back 10s'), findsOneWidget);
+    expect(find.text('Ahead 10s'), findsOneWidget);
+    expect(find.bySemanticsLabel('Forward 10 seconds'), findsOneWidget);
+    expect(find.text('Back hides controls'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(find.textContaining('0–90%'), findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(4, 4));
+    await mouse.moveTo(tester.getCenter(find.byType(SeekBar)));
+    await tester.pump();
+    expect(find.text('15:00'), findsOneWidget);
+    expect(player.seeks, isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(SeekBar), findsNothing);
+    expect(find.byType(VideoViewer), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);
   });

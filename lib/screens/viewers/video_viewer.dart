@@ -180,8 +180,11 @@ class _VideoViewerState extends State<VideoViewer> {
               ),
               if (_playback.waitingLabel case final label?)
                 Center(
-                  child: ColoredBox(
-                    color: Palette.soot.withValues(alpha: 0.88),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Palette.soot.withValues(alpha: 0.92),
+                      borderRadius: Space.controlCorners,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(2 * Space.unit),
                       child: Column(
@@ -265,8 +268,25 @@ class _Controls extends StatelessWidget {
             ),
             TimeLine(playback: playback, focusNode: timeNode),
             const SizedBox(height: Space.unit),
-            PlaybackButtons(
-                playback: playback, playNode: playNode, onNext: onNext, nextLabel: 'Next part'),
+            Row(
+              children: [
+                PlaybackButtons(
+                  playback: playback,
+                  playNode: playNode,
+                  onNext: onNext,
+                  nextLabel: 'Next part',
+                  showLabels: true,
+                ),
+                if (onNext == null)
+                  const Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text('Back hides controls', style: Lettering.small),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       );

@@ -226,8 +226,11 @@ class _SeekBarState extends State<SeekBar> {
                       top: 0,
                       width: labelWidth,
                       height: 36,
-                      child: ColoredBox(
-                        color: Palette.glow,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Palette.glow,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
@@ -268,11 +271,14 @@ class _LinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final thick = lit ? 20.0 : 10.0;
+    final thick = lit ? 16.0 : 10.0;
     final line = Rect.fromLTWH(0, 58 - thick / 2, size.width, thick);
     final at = size.width * progress;
     final bufferedAt = size.width * buffered.clamp(progress, 1.0);
-    canvas.drawRect(line, Paint()..color = Palette.chalk.withValues(alpha: 0.20));
+    final rail = RRect.fromRectAndRadius(line, Radius.circular(thick / 2));
+    canvas.save();
+    canvas.clipRRect(rail);
+    canvas.drawRect(line, Paint()..color = Palette.chalk.withValues(alpha: 0.28));
     if (bufferedAt > at) {
       canvas.drawRect(
         Rect.fromLTWH(at, line.top, bufferedAt - at, thick),
@@ -290,15 +296,13 @@ class _LinePainter extends CustomPainter {
         Paint()..color = Palette.soot,
       );
     }
-    if (lit && size.width >= 16) {
-      canvas.drawRect(
-        Rect.fromCenter(
-          center: Offset(at.clamp(8.0, size.width - 8), line.center.dy),
-          width: 16,
-          height: 44,
-        ),
-        Paint()..color = Palette.glow,
-      );
+    canvas.restore();
+    // A disc marks playback; the vertical pointer preview is only a destination.
+    if (size.width >= 36) {
+      final radius = lit ? 17.0 : 9.0;
+      final centre = Offset(at.clamp(radius, size.width - radius), line.center.dy);
+      canvas.drawCircle(centre, radius + 3, Paint()..color = Palette.soot);
+      canvas.drawCircle(centre, radius, Paint()..color = lit ? Palette.glow : Palette.chalk);
     }
   }
 
@@ -318,6 +322,7 @@ class PlaybackButtons extends StatelessWidget {
     this.onPrevious,
     this.onNext,
     this.nextLabel = 'Next track',
+    this.showLabels = false,
   });
 
   final Playback playback;
@@ -326,6 +331,7 @@ class PlaybackButtons extends StatelessWidget {
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
   final String nextLabel;
+  final bool showLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -336,13 +342,16 @@ class PlaybackButtons extends StatelessWidget {
       FocusNode? node,
       bool autofocus = false,
       double width = 108,
+      double? labelledWidth,
+      String? shortLabel,
     }) => Padding(
       padding: const EdgeInsets.only(right: 1.5 * Space.unit),
       child: TvButton(
-        label: label,
+        label: showLabels ? shortLabel ?? label : label,
+        semanticLabel: label,
         glyph: glyph,
-        showsLabel: node == playNode,
-        width: width,
+        showsLabel: showLabels || node == playNode,
+        width: showLabels ? labelledWidth ?? width : width,
         focusNode: node,
         autofocus: autofocus,
         onPressed: onPressed,
@@ -351,9 +360,11 @@ class PlaybackButtons extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        button('Start again', Glyph.again, () => playback.seekTo(Duration.zero)),
+        button('Start again', Glyph.again,
+            () => playback.seekTo(Duration.zero), labelledWidth: 260, shortLabel: 'Restart'),
         if (onPrevious case final onPrevious?) button('Previous track', Glyph.previous, onPrevious),
-        button('Back 10 seconds', Glyph.back10, () => playback.seekBy(-skip)),
+        button('Back 10 seconds', Glyph.back10,
+            () => playback.seekBy(-skip), labelledWidth: 264, shortLabel: 'Back 10s'),
         button(
           playback.isPlaying ? 'Pause' : 'Play',
           playback.isPlaying ? Glyph.pause : Glyph.play,
@@ -362,9 +373,10 @@ class PlaybackButtons extends StatelessWidget {
           autofocus: autofocus,
           width: 232,
         ),
-        button('Forward 10 seconds', Glyph.forward10, () => playback.seekBy(skip)),
-        if (onNext case final onNext?) button(nextLabel, Glyph.next, onNext),
-        button('Stop', Glyph.stop, () => unawaited(leaveViewer(context))),
+        button('Forward 10 seconds', Glyph.forward10,
+            () => playback.seekBy(skip), labelledWidth: 280, shortLabel: 'Ahead 10s'),
+        if (onNext case final onNext?) button(nextLabel, Glyph.next, onNext, labelledWidth: 274),
+        button('Stop', Glyph.stop, () => unawaited(leaveViewer(context)), labelledWidth: 190),
       ],
     );
   }

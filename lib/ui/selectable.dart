@@ -129,6 +129,7 @@ class TvButton extends StatelessWidget {
     required this.onPressed,
     this.glyph,
     this.showsLabel = true,
+    this.semanticLabel,
     this.quiet = false,
     this.focusNode,
     this.autofocus = false,
@@ -142,6 +143,8 @@ class TvButton extends StatelessWidget {
 
   /// False for a button whose symbol is enough. The label is still read aloud.
   final bool showsLabel;
+  /// Full spoken action when the visible label uses an abbreviation.
+  final String? semanticLabel;
   /// For the home toolbar: keep the full target, reveal the fill on focus.
   final bool quiet;
   final FocusNode? focusNode;
@@ -153,7 +156,7 @@ class TvButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Selectable(
-        label: label,
+        label: semanticLabel ?? label,
         onPressed: onPressed,
         focusNode: focusNode,
         autofocus: autofocus,
