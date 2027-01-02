@@ -15,6 +15,7 @@ import '../../domain/media_kind.dart';
 import '../../remote/keys.dart';
 import '../../ui/copy.dart';
 import '../../ui/look.dart';
+import '../../ui/room_print.dart';
 import '../../ui/selectable.dart';
 import '../../ui/signs.dart';
 import 'viewer.dart';
@@ -114,7 +115,7 @@ class _TextViewerState extends State<TextViewer> {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-        color: Palette.soot,
+        color: Palette.teal.night,
         child: FutureBuilder(
           future: _blocks,
           builder: (context, read) {
@@ -123,6 +124,27 @@ class _TextViewerState extends State<TextViewer> {
                   words: errorWords(error is HavenException
                       ? error
                       : const HavenException(HavenErrorCode.unsupportedFormat, '')));
+            }
+            if (read.data?.isEmpty ?? false) {
+              return SafeFrame(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 600,
+                      height: 312,
+                      child: RoomPrint(kind: MediaKind.document),
+                    ),
+                    const SizedBox(height: 3 * Space.unit),
+                    Text(widget.file.item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center, style: Lettering.heading),
+                    const SizedBox(height: Space.unit),
+                    const Text('This document is empty.', style: Lettering.body),
+                    const SizedBox(height: 3 * Space.unit),
+                    const BackButtonLine(autofocus: true),
+                  ],
+                ),
+              );
             }
             return SafeFrame(
               child: Column(
@@ -157,8 +179,11 @@ class _TextViewerState extends State<TextViewer> {
             _ when position.pixels >= extent => 'End of document',
             _ => '${(100 * position.pixels / extent).round().clamp(1, 99)}%',
           };
-          return SizedBox(
+          return Container(
             height: 60,
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xff526795), width: 2)),
+            ),
             child: Row(
               children: [
                 if (_page.hasFocus) ...[
@@ -169,7 +194,7 @@ class _TextViewerState extends State<TextViewer> {
                   const Text('OK: text size', style: Lettering.small),
                 ],
                 const Spacer(),
-                Text(progress, style: Lettering.small),
+                Text(progress, style: Lettering.small.copyWith(fontFeatures: Lettering.steady)),
               ],
             ),
           );
@@ -182,7 +207,7 @@ class _TextViewerState extends State<TextViewer> {
           const SizedBox(width: 3 * Space.unit),
           Expanded(
             child: Text(widget.file.item.title,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.small),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: Lettering.body),
           ),
           const SizedBox(width: 3 * Space.unit),
           ListenableBuilder(
@@ -209,22 +234,22 @@ class _TextViewerState extends State<TextViewer> {
             return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                const SizedBox(width: 4 * Space.unit + 8),
                 SizedBox(
                   width: _widths[_settings.textSize],
-                  child: blocks.isEmpty
-                      ? const Center(child: Text('This document is empty.', style: Lettering.body))
-                      : NotificationListener<ScrollMetricsNotification>(
-                          onNotification: (_) {
-                            _measured.value++;
-                            return false;
-                          },
-                          child: ListView.builder(
-                            controller: _scroll,
-                            padding: const EdgeInsets.only(bottom: 200),
-                            itemCount: blocks.length,
-                            itemBuilder: (context, index) => _Block(blocks[index], size),
-                          ),
-                        ),
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (_) {
+                      _measured.value++;
+                      return false;
+                    },
+                    child: ListView.builder(
+                      controller: _scroll,
+                      // The guide already has its own space outside the viewport.
+                      padding: EdgeInsets.zero,
+                      itemCount: blocks.length,
+                      itemBuilder: (context, index) => _Block(blocks[index], size),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 4 * Space.unit),
                 ListenableBuilder(
@@ -234,10 +259,13 @@ class _TextViewerState extends State<TextViewer> {
                       return const SizedBox(width: 8);
                     }
                     final position = _scroll.position;
-                    return PositionBar(
-                      first: max(0, position.pixels),
-                      shown: position.viewportDimension,
-                      total: position.maxScrollExtent + position.viewportDimension,
+                    return SizedBox(
+                      width: 8,
+                      child: PositionBar(
+                        first: max(0, position.pixels),
+                        shown: position.viewportDimension,
+                        total: position.maxScrollExtent + position.viewportDimension,
+                      ),
                     );
                   },
                 ),
@@ -331,7 +359,7 @@ class _Block extends StatelessWidget {
           width: double.infinity,
           margin: EdgeInsets.only(bottom: size * 0.6),
           padding: EdgeInsets.all(size * 0.6),
-          color: Palette.teal.night,
+          color: Palette.teal.full,
           child: Text(text, style: _mono(style)),
         ),
       RuleBlock() => Padding(

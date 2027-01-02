@@ -229,10 +229,9 @@ void main() {
     expect(find.text('7 of 9'), findsOneWidget);
   });
 
-  testWidgets('a document opens and Back returns to it', (tester) async {
+  Future<void> openNote(WidgetTester tester, String text) async {
     final services = await start(tester);
-    (services.content as FakeContent).document =
-        'Once upon a time.\n\n${List.generate(80, (i) => 'Line $i').join('\n\n')}';
+    (services.content as FakeContent).document = text;
     final documents = find.ancestor(
         of: find.text(roomName(MediaKind.document)), matching: find.byType(Selectable));
     await tester.tap(documents);
@@ -248,6 +247,35 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
     await tester.pumpAndSettle();
     expect(find.byType(TextViewer), findsOneWidget);
+  }
+
+  testWidgets('a fitting note only offers paging when enlarged beyond the viewport', (tester) async {
+    await openNote(tester, List.generate(8, (i) => 'Station $i').join('\n\n'));
+    final list = find.descendant(of: find.byType(TextViewer), matching: find.byType(ListView));
+    final scroll = tester.widget<ListView>(list).controller!;
+    expect(scroll.position.maxScrollExtent, 0);
+    expect(find.textContaining('CH±'), findsNothing);
+    await press(tester, ok);
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    expect(find.textContaining('CH±'), findsOneWidget);
+    await tester.tap(find.text('Text size: Large'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.text('Text size: Small'), findsOneWidget);
+    expect(scroll.position.maxScrollExtent, 0);
+    await press(tester, back);
+    expect(find.text('2 of 2'), findsOneWidget);
+  });
+
+  testWidgets('an empty note offers Back rather than resizing absent text', (tester) async {
+    await openNote(tester, '');
+    expect(find.text('This document is empty.'), findsOneWidget);
+    expect(find.textContaining('Text size:'), findsNothing);
+    await press(tester, ok);
+    expect(find.text('2 of 2'), findsOneWidget);
+  });
+
+  testWidgets('a document opens and Back returns to it', (tester) async {
+    await openNote(tester, 'Once upon a time.\n\n${List.generate(80, (i) => 'Line $i').join('\n\n')}');
     expect(find.textContaining('Once upon a time.', findRichText: true), findsOneWidget);
     final list = find.descendant(of: find.byType(TextViewer), matching: find.byType(ListView));
     final scroll = tester.widget<ListView>(list).controller!;
