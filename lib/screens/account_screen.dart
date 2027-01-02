@@ -370,55 +370,69 @@ class _RecoveryWords extends StatelessWidget {
           const SizedBox(height: 1.5 * Space.unit),
           Text(
             'They recover ${shortAddress(address)} in any Ethereum wallet if this app is removed '
-            'or the TV is reset. Keep them private: webOS has no hardware key store, so do not '
-            'store more on this TV wallet than you need for watching.',
+            'or the TV is reset.',
             style: Lettering.body,
           ),
+          const SizedBox(height: Space.unit),
+          Text(
+            'Keep them private: webOS has no hardware key store, so do not '
+            'store more on this TV wallet than you need for watching.',
+            style: Lettering.body.copyWith(color: const Color(0xffffbc99)),
+          ),
+          const Spacer(),
+          const Text('Read down each column, from left to right.', style: Lettering.small),
           const SizedBox(height: 2 * Space.unit),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                for (var col = 0; col < 3; col++)
-                  Expanded(
+          Row(
+            children: [
+              for (var col = 0; col < 3; col++) ...[
+                if (col > 0) const SizedBox(width: 2 * Space.unit),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 2 * Space.unit, vertical: Space.unit),
+                    decoration: const BoxDecoration(
+                      color: Palette.panel,
+                      borderRadius: Space.controlCorners,
+                    ),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         for (var row = 0; row < 4; row++)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: Space.unit),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 72,
-                                  child: Text(
-                                    '${col * 4 + row + 1}.',
-                                    style: Lettering.body.copyWith(
-                                      color: Palette.dust,
-                                      fontFeatures: Lettering.steady,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    words[col * 4 + row],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Lettering.heading,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          _entry(col * 4 + row),
                       ],
                     ),
                   ),
+                ),
               ],
-            ),
+            ],
           ),
+          const Spacer(),
           TvButton(label: 'I wrote them down', autofocus: true, onPressed: onDone),
         ],
+      );
+
+  Widget _entry(int index) => SizedBox(
+        height: 76,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 96,
+              child: Text(
+                '${index + 1}',
+                style: Lettering.body.copyWith(
+                  color: const Color(0xff9ac8af),
+                  fontFeatures: Lettering.steady,
+                ),
+              ),
+            ),
+            // Never substitute an ellipsis for part of a word.
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(words[index], maxLines: 1, softWrap: false, style: Lettering.heading),
+              ),
+            ),
+          ],
+        ),
       );
 }
 

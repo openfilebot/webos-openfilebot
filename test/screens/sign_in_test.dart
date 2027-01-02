@@ -39,6 +39,57 @@ class _Phone extends ChangeNotifier implements Wallet {
 }
 
 void main() {
+  testWidgets('recovery entries read down each column and Back does not acknowledge them',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final labels = List.generate(12, (i) => i == 10 ? 'WIDE-SAMPLE-011' : 'TEST-${i + 1}');
+    final wallet = FakeWallet(member, true)..words = labels;
+    final services = fakeServices(wallet: wallet);
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(WidgetsApp(
+      color: const Color(0xff101318),
+      navigatorKey: nav,
+      home: const SizedBox(),
+      pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+        settings: settings,
+        pageBuilder: (context, _, _) => builder(context),
+      ),
+    ));
+    unawaited(nav.currentState!.push(PageRouteBuilder<void>(
+      pageBuilder: (_, _, _) => ServicesScope(services: services, child: const AccountScreen()),
+    )));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recovery words'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('webOS has no hardware key store'), findsOneWidget);
+    expect(find.byType(QrPicture), findsNothing);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'I wrote them down');
+    final first = tester.getTopLeft(find.text(labels.first));
+    for (final (i, label) in labels.indexed) {
+      final entry = find.text(label);
+      expect(tester.widget<Text>(entry).overflow, isNot(TextOverflow.ellipsis));
+      final number = tester.getCenter(find.text('${i + 1}'));
+      expect(tester.getCenter(entry).dy, closeTo(number.dy, 1));
+      expect(tester.getTopLeft(entry).dx, greaterThan(number.dx));
+      if (i % 4 == 0) {
+        expect(tester.getTopLeft(entry).dy, closeTo(first.dy, 1));
+      } else {
+        final previous = tester.getCenter(find.text('$i'));
+        expect(number.dx, previous.dx);
+        expect(number.dy, greaterThan(previous.dy));
+      }
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountScreen), findsNothing);
+    expect(wallet.isDeviceBackedUp, isFalse);
+  });
+
   for (final device in [false, true]) {
     testWidgets('signed-in ${device ? "TV" : "phone"} keeps identity and warnings visible',
         (tester) async {
