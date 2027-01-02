@@ -5,6 +5,7 @@ import 'package:haven_lgtv_openfilebot/access/evm.dart';
 import 'package:haven_lgtv_openfilebot/access/key_service.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
 import 'package:haven_lgtv_openfilebot/arkiv/arkiv_client.dart';
+import 'package:haven_lgtv_openfilebot/content/audio_tag.dart';
 import 'package:haven_lgtv_openfilebot/content/content_service.dart';
 import 'package:haven_lgtv_openfilebot/core/errors.dart';
 import 'package:haven_lgtv_openfilebot/domain/chain.dart';
@@ -241,6 +242,11 @@ final class FakeContent implements ContentService {
 
 final class FakeFile implements ContentFile {
   FakeFile(this.item) : needsKey = item.isSealed;
+
+  AudioTag tag = AudioTag.none;
+
+  @override
+  Future<AudioTag> audioTag() async => tag;
 
   @override
   final MediaItem item;

@@ -135,7 +135,7 @@ class _Sleeve extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Expanded(
-              child: SizedBox.expand(child: CustomPaint(painter: _RecordPrint())),
+              child: SizedBox.expand(child: CustomPaint(painter: RecordPrint())),
             ),
             const SizedBox(height: 2 * Space.unit),
             Text(item.title, maxLines: 7, overflow: TextOverflow.ellipsis,
@@ -151,8 +151,8 @@ class _Sleeve extends StatelessWidget {
 
 /// A cropped record on a two-colour sleeve. The print yields space to long
 /// titles and saved positions without loading artwork or sampling audio.
-class _RecordPrint extends CustomPainter {
-  const _RecordPrint();
+class RecordPrint extends CustomPainter {
+  const RecordPrint();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -179,7 +179,7 @@ class _RecordPrint extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RecordPrint oldDelegate) => false;
+  bool shouldRepaint(RecordPrint oldDelegate) => false;
 }
 
 class _Spine extends StatelessWidget {

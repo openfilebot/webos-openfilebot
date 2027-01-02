@@ -13,6 +13,7 @@ import '../../ui/following_list.dart';
 import '../../ui/look.dart';
 import '../../ui/signs.dart';
 import '../rooms/index_and_ledger.dart' show TableRowLine;
+import '../rooms/shelf.dart' show RecordPrint;
 import 'playback.dart';
 import 'time_line.dart';
 import 'viewer.dart';
@@ -77,6 +78,11 @@ class _AudioViewerState extends State<AudioViewer> {
   }
 
   int get _track => AudioTag.chapterAt(_tag.chapters, _playback.position);
+
+  bool get _isAlbum => _tag.chapters.length > 1;
+  String get _title => _isAlbum ? _tag.chapters[_track].title : widget.file.item.title;
+  String get _state => _playback.waitingLabel ?? (_playback.isPlaying ? 'Playing' : 'Paused');
+  String get _status => _isAlbum ? '$_state  ·  Track ${_track + 1} of ${_tag.chapters.length}' : _state;
 
   void _onPlayback() {
     if (_playback.hasEnded && !_leaving && (ModalRoute.of(context)?.isCurrent ?? false)) {
@@ -176,14 +182,15 @@ class _AudioViewerState extends State<AudioViewer> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                SafeFrame(child: _listening()),
+                ExcludeSemantics(excluding: dark != null, child: SafeFrame(child: _listening())),
                 // Laid over the controls, which stay as they were with the same one selected.
                 if (dark != null)
                   ColoredBox(
                     color: Palette.soot,
                     child: _DarkRoom(
                       place: dark,
-                      title: widget.file.item.title,
+                      title: _title,
+                      status: _status,
                       time: clock(_playback.position, scale: _playback.length),
                     ),
                   ),
@@ -199,26 +206,17 @@ class _AudioViewerState extends State<AudioViewer> {
     final item = widget.file.item;
     final chapters = _tag.chapters;
     final length = _playback.length.inMilliseconds;
-    final isAlbum = chapters.length > 1;
+    final isAlbum = _isAlbum;
     return Row(
       children: [
         Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _Sleeve(title: item.title, cover: _tag.cover),
+            _Sleeve(cover: _tag.cover),
             SizedBox(
               height: 60,
               width: _Sleeve._size,
-              child: switch (_playback.waitingLabel) {
-                final label? => Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(label, style: Lettering.small.copyWith(color: Palette.chalk)),
-                    const PassingLight(width: 260),
-                  ],
-                ),
-                null => null,
-              },
+              child: _playback.waitingLabel == null ? null : const Center(child: PassingLight(width: 260)),
             ),
           ],
         ),
@@ -228,7 +226,10 @@ class _AudioViewerState extends State<AudioViewer> {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(isAlbum ? chapters[_track].title : item.title,
+              Text(_status, style: Lettering.small.copyWith(
+                  color: const Color(0xff9ac8af), fontFeatures: Lettering.steady)),
+              const SizedBox(height: Space.unit),
+              Text(_title,
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: Lettering.heading),
               const SizedBox(height: 6),
               Text(isAlbum ? item.title : (item.creator ?? ''),
@@ -285,8 +286,8 @@ class _AudioViewerState extends State<AudioViewer> {
                   // Marked in words as well: which one is playing is not which one is selected.
                   cells: [
                     (text: '${index + 1}.  ${chapters[index].title}', width: null),
-                    (text: index == playing ? 'Playing' : '', width: 130),
-                    (text: clock(chapters[index].start), width: 130),
+                    (text: index == playing ? (_playback.waitingLabel == null ? _state : 'Current') : '', width: 146),
+                    (text: clock(chapters[index].start), width: 156),
                   ],
                 ),
               ),
@@ -297,41 +298,36 @@ class _AudioViewerState extends State<AudioViewer> {
 }
 
 class _Sleeve extends StatelessWidget {
-  const _Sleeve({required this.title, required this.cover});
+  const _Sleeve({required this.cover});
 
-  final String title;
   final Uint8List? cover;
 
   static const _size = 640.0;
 
   @override
   Widget build(BuildContext context) {
-    final words = Container(
-      color: Palette.moss.full,
-      padding: const EdgeInsets.all(4 * Space.unit),
-      child: Text(title,
-          maxLines: 8, overflow: TextOverflow.ellipsis, style: Lettering.heading),
-    );
+    const print = CustomPaint(painter: RecordPrint());
     final cover = this.cover;
     return SizedBox.square(
       dimension: _size,
       child: cover == null
-          ? words
+          ? print
           : Image.memory(cover,
               fit: BoxFit.contain,
               cacheWidth: 1280,
               gaplessPlayback: true,
               excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => words),
+              errorBuilder: (_, _, _) => print),
     );
   }
 }
 
 /// Title and time, dim, in a new place every half minute, so that nothing marks the panel.
 class _DarkRoom extends StatelessWidget {
-  const _DarkRoom({required this.place, required this.title, required this.time});
+  const _DarkRoom({required this.place, required this.title, required this.time, required this.status});
 
   final int place;
+  final String status;
   final String title;
   final String time;
 
@@ -348,6 +344,7 @@ class _DarkRoom extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(status, style: Lettering.small.copyWith(color: color)),
               Text(time,
                   style: Lettering.display
                       .copyWith(color: color, fontFeatures: Lettering.steady)),

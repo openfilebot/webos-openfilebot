@@ -345,6 +345,9 @@ class PlaybackButtons extends StatelessWidget {
       double? labelledWidth,
       String? shortLabel,
     }) => Padding(
+      // Chapters can arrive after autofocus. Keep focus with its action as
+      // Previous and Next appear, including when Play changes to Pause.
+      key: ValueKey(node == playNode ? Glyph.play : glyph),
       padding: const EdgeInsets.only(right: 1.5 * Space.unit),
       child: TvButton(
         label: showLabels ? shortLabel ?? label : label,

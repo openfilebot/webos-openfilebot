@@ -5,10 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
+import 'package:haven_lgtv_openfilebot/content/audio_tag.dart';
+import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
+import 'package:haven_lgtv_openfilebot/screens/viewers/audio_viewer.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/playback.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/time_line.dart';
 import 'package:haven_lgtv_openfilebot/screens/viewers/video_viewer.dart';
 import 'package:haven_lgtv_openfilebot/state/settings.dart';
+import 'package:haven_lgtv_openfilebot/ui/look.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../support/fakes.dart';
@@ -67,6 +71,62 @@ class _Player extends VideoPlayerPlatform {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('audio keeps one focus as chapters arrive and Back wakes without seeking', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final original = VideoPlayerPlatform.instance;
+    final player = _Player();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => VideoPlayerPlatform.instance = original);
+    final file = FakeFile(item('Night signals', kind: MediaKind.audio))
+      ..tag = const AudioTag(chapters: [
+        (start: Duration.zero, title: 'Crossing'),
+        (start: Duration(minutes: 5), title: 'Lanterns'),
+      ]);
+    await tester.pumpWidget(WidgetsApp(
+      color: const Color(0xff000000),
+      home: ServicesScope(
+        services: fakeServices(),
+        child: AudioViewer(file: file, startAt: Duration.zero),
+      ),
+      pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+        settings: settings,
+        pageBuilder: (context, _, _) => builder(context),
+      ),
+    ));
+    await tester.pump();
+    player.ready();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byWidgetPredicate((widget) => widget is AnimatedContainer &&
+        (widget.decoration as BoxDecoration?)?.color == Palette.glow), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(find.text('Playing  ·  Track 1 of 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Seeking…  ·  Track 2 of 2'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(player.seeks.last, const Duration(minutes: 5));
+    await tester.tap(find.text('1.  Crossing'), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(player.seeks.last, Duration.zero);
+    await tester.pump(const Duration(seconds: 61));
+    expect(find.text('Crossing'), findsNWidgets(2));
+    final count = player.seeks.length;
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Crossing'), findsOneWidget);
+    expect(player.seeks, hasLength(count));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
   testWidgets('long video titles leave time and the primary action visible', (tester) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
