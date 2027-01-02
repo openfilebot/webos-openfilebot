@@ -7,7 +7,6 @@ import '../app/services.dart';
 import '../core/format.dart';
 import '../remote/keys.dart';
 import '../state/settings.dart';
-import '../ui/glyphs.dart';
 import '../ui/look.dart';
 import '../ui/selectable.dart';
 
@@ -159,7 +158,7 @@ class _PinScreenState extends State<PinScreen> {
                 children: [
                   Expanded(child: _question()),
                   _pad(),
-                  const SizedBox(width: 12 * Space.unit),
+                  const SizedBox(width: 6 * Space.unit),
                 ],
               ),
             ),
@@ -180,23 +179,45 @@ class _PinScreenState extends State<PinScreen> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.isChoosing ? 'Choose a PIN' : 'Enter the PIN', style: Lettering.title),
-        const SizedBox(height: 5 * Space.unit),
+        Text(
+          widget.isChoosing
+              ? 'PIN setup  ·  Step ${_firstEntry == null ? 1 : 2} of 2'
+              : widget.isConfirming ? 'Confirm to continue' : 'Unlock',
+          style: Lettering.small.copyWith(color: const Color(0xff9ac8af)),
+        ),
+        const SizedBox(height: Space.unit),
+        Text(!widget.isChoosing ? 'Enter the PIN' : _firstEntry == null ? 'Choose a PIN' : 'Repeat the PIN',
+            style: Lettering.title),
+        const SizedBox(height: 4 * Space.unit),
         Semantics(
+          container: true,
           label: '${_digits.length} of ${PinScreen.length} digits entered',
           excludeSemantics: true,
           child: Row(
             children: [
               for (var i = 0; i < PinScreen.length; i++)
                 Container(
-                  width: 84,
+                  width: 108,
                   height: 108,
                   margin: const EdgeInsets.only(right: 2 * Space.unit),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(border: Border.all(width: 4, color: Palette.dust)),
+                  decoration: BoxDecoration(
+                    color: Palette.panel,
+                    borderRadius: Space.controlCorners,
+                    border: Border.all(
+                      width: 3,
+                      color: i == _digits.length && !_waiting
+                          ? Palette.chalk
+                          : Palette.dust.withValues(alpha: 0.28),
+                    ),
+                  ),
                   child: i < _digits.length
                       ? const SizedBox.square(
-                          dimension: 32, child: ColoredBox(color: Palette.chalk))
+                          dimension: 36,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: Palette.chalk),
+                          ),
+                        )
                       : null,
                 ),
             ],
@@ -205,16 +226,46 @@ class _PinScreenState extends State<PinScreen> {
         const SizedBox(height: 4 * Space.unit),
         SizedBox(
           width: 900,
-          height: 110,
-          child: Semantics(liveRegion: true, child: Text(text, style: Lettering.body)),
+          height: 156,
+          child: Semantics(
+            liveRegion: true,
+            child: Text(text, style: Lettering.body.copyWith(
+              color: _waiting || _problem != null ? const Color(0xffffbc99) : Palette.chalk,
+            )),
+          ),
         ),
       ],
     );
   }
 
   Widget _pad() {
-    Widget key(int digit, {bool first = false}) => TvButton(
-        label: '$digit', width: 140, autofocus: first, onPressed: () => _add(digit));
+    const width = 204.0;
+    Widget button(String label, VoidCallback action, {bool first = false}) => Selectable(
+          label: label,
+          autofocus: first,
+          onPressed: action,
+          builder: (context, light) {
+            final lit = light != Light.off;
+            return AnimatedContainer(
+              duration: Motion.of(context, Motion.selection),
+              width: width,
+              height: 108,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: Space.controlCorners,
+                color: switch (light) {
+                  Light.pressed => Palette.glowPressed,
+                  Light.lit => Palette.glow,
+                  Light.off => Palette.panel,
+                },
+                border: Border.all(width: 2, color: lit ? Palette.glow : Palette.dust.withValues(alpha: 0.24)),
+              ),
+              child: Text(label, style: (label.length == 1 ? Lettering.heading : Lettering.body)
+                  .copyWith(color: lit ? Palette.ink : Palette.chalk)),
+            );
+          },
+        );
+    Widget key(int digit, {bool first = false}) => button('$digit', () => _add(digit), first: first);
     Widget row(List<Widget> keys) => Padding(
           padding: const EdgeInsets.only(bottom: 1.5 * Space.unit),
           child: Row(
@@ -233,22 +284,12 @@ class _PinScreenState extends State<PinScreen> {
         row([key(4), key(5), key(6)]),
         row([key(7), key(8), key(9)]),
         row([
-          TvButton(
-              label: 'Erase',
-              glyph: Glyph.erase,
-              showsLabel: false,
-              width: 140,
-              onPressed: _erase),
+          button('Erase', _erase),
           key(0),
           if (_canCancel)
-            TvButton(
-                label: 'Back',
-                glyph: Glyph.back,
-                showsLabel: false,
-                width: 140,
-                onPressed: () => unawaited(Navigator.of(context).maybePop()))
+            button('Back', () => unawaited(Navigator.of(context).maybePop()))
           else
-            const SizedBox(width: 140),
+            const SizedBox(width: width),
         ]),
       ],
     );

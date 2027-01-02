@@ -612,6 +612,38 @@ void main() {
     expect(find.textContaining('Nothing found'), findsNothing);
   });
 
+  testWidgets('PIN setup shows the step and only announces a masked count', (tester) async {
+    await start(tester);
+    final navigator = Navigator.of(tester.element(find.byType(PlanScreen)));
+    final result = navigator.push(PageRouteBuilder<String>(
+      pageBuilder: (_, _, _) => const PinScreen.choose(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Step 1 of 2'), findsOneWidget);
+    await press(tester, right);
+    await press(tester, ok);
+    expect(find.bySemanticsLabel('1 of 4 digits entered'), findsOneWidget);
+    await tester.tap(find.text('Erase'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('0 of 4 digits entered'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.digit3, 3);
+    expect(find.bySemanticsLabel('3 of 4 digits entered'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('333')), findsNothing);
+    expect(find.text('333'), findsNothing);
+    await press(tester, LogicalKeyboardKey.digit3);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+    expect(find.text('Repeat the PIN'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.digit8, 4);
+    await tester.pumpAndSettle();
+    expect(find.text('Those were different. Start again.'), findsOneWidget);
+    expect(find.textContaining('Step 1 of 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('0 of 4 digits entered'), findsOneWidget);
+    await press(tester, back);
+    expect(find.byType(PinScreen), findsNothing);
+    expect(await result, isNull);
+  });
+
   testWidgets('a PIN covers everything until it is entered', (tester) async {
     final store = MemoryStore();
     final before = fakeServices(store: store);
