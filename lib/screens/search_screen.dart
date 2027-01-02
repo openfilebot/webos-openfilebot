@@ -265,6 +265,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   cursor: _cursor,
                   index: index,
                   child: TableRowLine(
+                    preserveEnding: _items[index].kind == MediaKind.other,
                     lit: CursorFocus.of(context).focused && _cursor.lit == index,
                     pressed: _cursor.isPressed,
                     cells: [

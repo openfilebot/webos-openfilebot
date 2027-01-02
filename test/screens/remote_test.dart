@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -698,6 +699,28 @@ void main() {
     await refresh;
     await tester.pumpAndSettle();
     expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
+  });
+
+  testWidgets('search keeps numbered archive endings visible beside access labels', (tester) async {
+    String name(int i) => 'Northern coast survey - annual field recordings - volume $i.zip';
+    final services = await start(tester, rows: [
+      for (final i in [23, 24]) indexRow(name(i), 99, group: 'haven.file.full'),
+    ]);
+    await tester.tap(find.text('Search'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN, character: 'n');
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, down);
+    for (final i in [23, 24]) {
+      final tail = find.textContaining('$i.zip').hitTestable();
+      expect(tail, findsOneWidget);
+      expect(tester.renderObject<RenderParagraph>(tail).didExceedMaxLines, isFalse);
+    }
+    await press(tester, ok);
+    expect(find.text(name(24)), findsOneWidget);
+    expect((services.content as FakeContent).opened, isEmpty);
+    await press(tester, back);
+    expect(tester.widget<CursorPane>(find.byType(CursorPane)).cursor.index, 1);
   });
 
   testWidgets('Other files distinguishes numbered archives and returns to the chosen row',
