@@ -363,14 +363,34 @@ void main() {
         await tester.pump();
       }
       expect(tester.widget<RawImage>(picture).image, isNotNull);
-      await press(tester, ok);
+      expect(find.textContaining('OK to zoom'), findsOneWidget);
+      final viewport = find.byKey(const ValueKey('picture-viewport'));
+      expect(viewport, findsNothing);
+      await tester.tap(find.bySemanticsLabel('Zoom'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final initial = tester.getRect(viewport);
+      expect(initial.width, closeTo(portrait ? 160 : 80, 0.1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(viewport, findsNothing);
       await press(tester, right, 7);
       await press(tester, down, 5);
+      final moved = tester.getRect(viewport);
+      expect(moved.left - initial.left, closeTo(portrait ? 0 : 40, 0.1));
+      expect(moved.top, greaterThan(initial.top));
+      expect(find.textContaining('Back to fit'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(viewport, findsNothing);
       final center = tester.getCenter(picture);
       // Portrait at 2x is still narrower than the TV. The panorama at 2x
       // is only 200 pixels taller, so it has 100 pixels of vertical travel.
       expect(center.dx, closeTo(portrait ? 960 : 0, 1));
       expect(center.dy, closeTo(portrait ? 0 : 440, 1));
+      await press(tester, ok);
+      expect(tester.getSize(viewport).height, lessThan(initial.height));
+      await press(tester, back);
+      expect(viewport, findsNothing);
+      expect(find.textContaining('OK to zoom'), findsOneWidget);
+      await press(tester, ok);
       await press(tester, LogicalKeyboardKey.channelDown);
       expect(find.text('2 of 4'), findsOneWidget);
       expect(find.textContaining('Back to fit'), findsNothing);

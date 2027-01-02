@@ -47,6 +47,7 @@ class _PictureViewerState extends State<PictureViewer> {
   final _pace = HoldPace();
   Timer? _hiding;
   bool _captioned = true;
+  bool _locating = false;
   final _raster = GlobalKey();
   double _zoom = 1;
   Offset _shift = Offset.zero;
@@ -147,6 +148,7 @@ class _PictureViewerState extends State<PictureViewer> {
 
   void _caption() {
     _hiding?.cancel();
+    _locating = false;
     if (!_captioned) setState(() => _captioned = true);
     _hiding = Timer(const Duration(seconds: 4), () => setState(() => _captioned = false));
   }
@@ -171,23 +173,37 @@ class _PictureViewerState extends State<PictureViewer> {
     _caption();
   }
 
-  void _move(Offset by) => setState(() => _shift = _within(_shift + by));
+  void _move(Offset by) {
+    setState(() => _shift = _within(_shift + by));
+    if (_captioned) {
+      _caption();
+    } else {
+      _hiding?.cancel();
+      _locating = true;
+      _hiding = Timer(const Duration(seconds: 2), () => setState(() => _locating = false));
+    }
+  }
 
   /// The frame includes letterboxing. Only pan where the enlarged image
   /// actually extends past the TV edge, using the already decoded pixels.
   Offset _within(Offset shift) {
+    final limit = _panLimit() ?? Offset.zero;
+    return Offset(shift.dx.clamp(-limit.dx, limit.dx), shift.dy.clamp(-limit.dy, limit.dy));
+  }
+
+  Offset? _panLimit() {
     const stage = Stage.size;
     var fitted = stage;
     if (_item.mime != 'image/svg+xml') {
       final render = _raster.currentContext?.findRenderObject();
       final image = render is RenderImage ? render.image : null;
-      if (image == null) return Offset.zero;
+      if (image == null) return null;
       final size = Size(image.width.toDouble(), image.height.toDouble());
       fitted = applyBoxFit(BoxFit.contain, size, stage).destination;
     }
     final across = ((fitted.width * _zoom - stage.width) / 2).clamp(0.0, double.infinity);
     final down = ((fitted.height * _zoom - stage.height) / 2).clamp(0.0, double.infinity);
-    return Offset(shift.dx.clamp(-across, across), shift.dy.clamp(-down, down));
+    return Offset(across, down);
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -298,9 +314,45 @@ class _PictureViewerState extends State<PictureViewer> {
                         ),
                       ),
                     if (_captioned) _bar(),
+                    if (_zoom > 1 && (_captioned || _locating) && _item.mime != 'image/svg+xml')
+                      if (_panLimit() case final limit?) _locator(limit),
                   ],
                 );
               },
+            ),
+          ),
+        ),
+      );
+
+  // A map of the pannable frame, not a second copy of the image. An axis
+  // with letterboxing fills the map because there is no travel on that axis.
+  Widget _locator(Offset limit) => Positioned(
+        top: Space.edge,
+        right: Space.side,
+        child: IgnorePointer(
+          child: Container(
+            width: 176,
+            height: 106,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: Palette.soot.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(12)),
+            child: ColoredBox(
+              color: const Color(0xff447489),
+              child: FractionallySizedBox(
+                widthFactor: Stage.size.width / (Stage.size.width + 2 * limit.dx),
+                heightFactor: Stage.size.height / (Stage.size.height + 2 * limit.dy),
+                alignment: Alignment(
+                  limit.dx == 0 ? 0 : -_shift.dx / limit.dx,
+                  limit.dy == 0 ? 0 : -_shift.dy / limit.dy,
+                ),
+                child: DecoratedBox(
+                  key: const ValueKey('picture-viewport'),
+                  decoration: BoxDecoration(
+                    color: Palette.chalk.withValues(alpha: 0.25),
+                    border: Border.all(color: Palette.chalk, width: 4),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -310,8 +362,13 @@ class _PictureViewerState extends State<PictureViewer> {
         alignment: Alignment.bottomCenter,
         child: Container(
           width: double.infinity,
-          color: Palette.soot.withValues(alpha: 0.82),
-          padding: const EdgeInsets.fromLTRB(Space.side, 24, Space.side, Space.edge),
+          decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Palette.soot.withValues(alpha: 0), Palette.soot.withValues(alpha: 0.91), Palette.soot],
+            stops: const [0, 0.38, 1],
+          )),
+          padding: const EdgeInsets.fromLTRB(Space.side, 96, Space.side, Space.edge),
           child: Row(
             children: [
               Expanded(
@@ -323,9 +380,10 @@ class _PictureViewerState extends State<PictureViewer> {
                         maxLines: _zoom > 1 ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: Lettering.body),
-                    if (_zoom > 1)
-                      Text('${_zoom.toInt()}×   ·   Arrows to move   ·   Back to fit',
-                          style: Lettering.small),
+                    Text(_zoom == 1
+                        ? (_items.length > 1 ? 'Left / Right to browse   ·   OK to zoom' : 'OK to zoom')
+                        : '${_zoom.toInt()}×  ·  Arrows to move  ·  Back to fit',
+                        style: Lettering.small),
                   ],
                 ),
               ),
@@ -335,9 +393,11 @@ class _PictureViewerState extends State<PictureViewer> {
               const SizedBox(width: 3 * Space.unit),
               _PointerButton(Glyph.back, 'Back',
                   () => unawaited(Navigator.of(context).maybePop())),
-              _PointerButton(Glyph.previous, 'Previous picture', () => _turn(-1)),
-              _PointerButton(Glyph.zoom, 'Zoom', _nextZoom),
-              _PointerButton(Glyph.next, 'Next picture', () => _turn(1)),
+              if (_items.length > 1)
+                _PointerButton(Glyph.previous, 'Previous picture', () => _turn(-1)),
+              _PointerButton(Glyph.zoom, _zoom == 4 ? 'Fit picture' : 'Zoom', _nextZoom),
+              if (_items.length > 1)
+                _PointerButton(Glyph.next, 'Next picture', () => _turn(1)),
             ],
           ),
         ),
@@ -428,7 +488,8 @@ class _PointerButtonState extends State<_PointerButton> {
               margin: const EdgeInsets.only(left: Space.unit),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: _lit ? Palette.glow : null,
+                borderRadius: Space.controlCorners,
+                color: _lit ? Palette.glow : Palette.panel,
                 border: Border.all(
                     width: 2,
                     color: _lit ? Palette.glow : Palette.dust.withValues(alpha: 0.45)),
