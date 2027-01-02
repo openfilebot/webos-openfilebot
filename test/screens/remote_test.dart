@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:haven_lgtv_openfilebot/app/config.dart';
 import 'package:haven_lgtv_openfilebot/app/haven_app.dart';
 import 'package:haven_lgtv_openfilebot/app/services.dart';
+import 'package:haven_lgtv_openfilebot/core/errors.dart';
 import 'package:haven_lgtv_openfilebot/domain/media_kind.dart';
 import 'package:haven_lgtv_openfilebot/remote/item_cursor.dart';
 import 'package:haven_lgtv_openfilebot/screens/pin_screen.dart';
@@ -616,6 +617,42 @@ void main() {
     await refresh;
     await tester.pumpAndSettle();
     expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
+  });
+
+  testWidgets('item details keep the title, retry and resume controls visible', (tester) async {
+    final title = 'W' * 128;
+    final services = await start(tester, rows: [indexRow(title, 1)]);
+    final content = services.content as FakeContent;
+    content.failure = const HavenException(HavenErrorCode.network, 'synthetic');
+    await press(tester, ok);
+    await press(tester, ok);
+    expect(find.text('No connection'), findsOneWidget);
+    expect(find.byType(RoomPrint), findsOneWidget);
+    expect(tester.widget<Text>(find.text(title)).maxLines, isNull);
+    expect(tester.getBottomRight(find.text('Try again')).dy, lessThan(Stage.size.height - Space.edge));
+    content.failure = null;
+    await services.places.save(services.library.room(MediaKind.video).first.id,
+        const Duration(minutes: 12), const Duration(hours: 1));
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('48:00 left'), findsOneWidget);
+    expect(find.text('Carry on from 12:00'), findsOneWidget);
+    await press(tester, right, 2);
+    await press(tester, ok);
+    expect(room(tester), MediaKind.video);
+    await press(tester, back);
+    expect(find.byType(PlanScreen), findsOneWidget);
+  });
+
+  testWidgets('a members-only item offers sign-in without opening the file', (tester) async {
+    final services = await start(tester, rows: [sealedRow('After the storm')]);
+    await press(tester, ok);
+    await press(tester, ok);
+    expect(find.text('Only members can open this'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect((services.content as FakeContent).opened, isEmpty);
+    await press(tester, back);
+    expect(room(tester), MediaKind.video);
   });
 
   testWidgets('an empty library is explained', (tester) async {

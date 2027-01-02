@@ -12,10 +12,12 @@ import '../ui/copy.dart';
 import '../ui/facts.dart';
 import '../ui/glyphs.dart';
 import '../ui/look.dart';
+import '../ui/room_print.dart';
 import '../ui/selectable.dart';
 import '../ui/signs.dart';
 import 'account_screen.dart';
 import 'add_tokens_screen.dart';
+import 'rooms/saved_progress.dart';
 import 'viewers/viewer.dart';
 
 /// Stands between choosing something and seeing it. Opens at once when nothing needs saying.
@@ -100,14 +102,12 @@ class _DoorScreenState extends State<DoorScreen> {
     }
     final gate = widget.item.record?.gate ?? widget.item.gate;
     final community = gate == null ? null : _services.membership.nameOf(gate);
-    final (double open, DoorWords? words, List<Widget> buttons) = switch (state) {
-      DoorWorking(:final task) => (
-          task == DoorTask.unlocking ? 0.6 : 0.12,
+    final (DoorWords? words, List<Widget> buttons) = switch (state) {
+      DoorWorking() => (
           null,
           [_button('Back', _back, first: true)],
         ),
       DoorShut(:final reason) => (
-          0.0,
           shutWords(reason,
               community: community,
               pdf: widget.item.documentFormat == DocumentFormat.pdf,
@@ -127,22 +127,18 @@ class _DoorScreenState extends State<DoorScreen> {
           ],
         ),
       DoorFailed(:final error) => (
-          0.0,
           errorWords(error),
           [_button('Try again', _opening.begin, first: true), _button('Back', _back)],
         ),
       DoorAskPhone() => (
-          0.28,
           askPhoneWords,
           [_button('Ask my phone', _opening.askPhone, first: true), _button('Not now', _back)],
         ),
       DoorWaitingForPhone() => (
-          0.28,
           waitingWords,
           [_button('Cancel', _opening.stopWaiting, first: true)],
         ),
       DoorCarryOn(:final at) => (
-          0.45,
           (heading: 'Carry on?', text: 'You stopped at ${clock(at)}.'),
           [
             _button('Carry on from ${clock(at)}', _opening.carryOn, first: true),
@@ -150,7 +146,7 @@ class _DoorScreenState extends State<DoorScreen> {
             _button('Back', _back),
           ],
         ),
-      DoorOpen() => (1.0, null, const <Widget>[]),
+      DoorOpen() => (null, const <Widget>[]),
     };
 
     final title = widget.item.title;
@@ -159,28 +155,52 @@ class _DoorScreenState extends State<DoorScreen> {
       child: SafeFrame(
         child: Row(
           children: [
-            const SizedBox(width: 2 * Space.unit),
-            ExcludeSemantics(child: Door(open: open, paint: paint)),
-            const SizedBox(width: 8 * Space.unit),
+            Container(
+              width: 420,
+              padding: const EdgeInsets.all(2 * Space.unit),
+              decoration: BoxDecoration(color: paint.night, borderRadius: RoomPrint.corners),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ExcludeSemantics(
+                    child: FittedBox(
+                      child: SizedBox.fromSize(
+                        size: roomPlaces[widget.item.kind]!.size,
+                        child: RoomPrint(kind: widget.item.kind),
+                      ),
+                    ),
+                  ),
+                  if (state is DoorCarryOn) SavedProgress(id: widget.item.id),
+                  const SizedBox(height: 2 * Space.unit),
+                  Text(roomName(widget.item.kind), style: Lettering.body),
+                  const SizedBox(height: Space.unit),
+                  ListenableBuilder(
+                    listenable: _services.membership,
+                    builder: (context, _) => Text(
+                      factsOf(widget.item, _services.membership).join('\n'),
+                      maxLines: 10,
+                      overflow: TextOverflow.ellipsis,
+                      style: Lettering.small,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 5 * Space.unit),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // The one place a title is always complete. The index allows 128 bytes, and at the
-                  // smaller size that fits in four lines.
+                  // The one place a title is always complete.
                   Text(title, style: title.length > 56 ? Lettering.heading : Lettering.title),
-                  const SizedBox(height: 2 * Space.unit),
-                  ListenableBuilder(
-                    listenable: _services.membership,
-                    builder: (context, _) => Text(
-                      factsOf(widget.item, _services.membership).join('   ·   '),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: Lettering.small,
-                    ),
+                  const SizedBox(height: 3 * Space.unit),
+                  ColoredBox(
+                    color: Palette.dust.withValues(alpha: 0.25),
+                    child: const SizedBox(width: double.infinity, height: 2),
                   ),
-                  const SizedBox(height: 5 * Space.unit),
+                  const SizedBox(height: 3 * Space.unit),
                   Semantics(
                     liveRegion: true,
                     child: words == null
