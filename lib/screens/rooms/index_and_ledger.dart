@@ -202,6 +202,7 @@ class Ledger extends StatelessWidget {
                     cursor: cursor,
                     index: index,
                     child: TableRowLine(
+                      preserveEnding: true,
                       lit: CursorFocus.of(context).focused && cursor.lit == index,
                       pressed: cursor.isPressed,
                       cells: [
@@ -234,11 +235,13 @@ class TableRowLine extends StatelessWidget {
     required this.cells,
     this.pressed = false,
     this.isHeading = false,
+    this.preserveEnding = false,
   });
 
   final bool lit;
   final bool pressed;
   final bool isHeading;
+  final bool preserveEnding;
   final List<({String text, double? width})> cells;
 
   @override
@@ -263,14 +266,47 @@ class TableRowLine extends StatelessWidget {
         ),
       );
 
-  Widget _cell(String text, {required bool isMain}) => Text(
-        text,
+  Widget _cell(String text, {required bool isMain}) {
+    final style = (isMain && !isHeading ? Lettering.body : Lettering.small).copyWith(
+      color: lit
+          ? (isMain ? Palette.ink : Palette.inkSoft)
+          : (isMain && !isHeading ? Palette.chalk : Palette.dust),
+    );
+    Text line(String value) => Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    if (!isMain || !preserveEnding || text.length <= 13) return line(text);
+
+    // Numbered archives often differ only at the end. Leave fitting names intact.
+    return LayoutBuilder(builder: (context, constraints) {
+      final measure = TextPainter(
+        text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        ellipsis: '…',
         maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: (isMain && !isHeading ? Lettering.body : Lettering.small).copyWith(
-          color: lit
-              ? (isMain ? Palette.ink : Palette.inkSoft)
-              : (isMain && !isHeading ? Palette.chalk : Palette.dust),
-        ),
+      )..layout(maxWidth: constraints.maxWidth);
+      final overflow = measure.didExceedMaxLines;
+      if (!overflow) {
+        measure.dispose();
+        return line(text);
+      }
+      var ending = text.characters.takeLast(13).toString();
+      final limit = constraints.maxWidth * 0.55;
+      measure.text = TextSpan(text: ending, style: DefaultTextStyle.of(context).style.merge(style));
+      measure.layout(maxWidth: limit);
+      if (measure.didExceedMaxLines) ending = ending.characters.takeLast(8).toString();
+      measure.dispose();
+      if (ending == text) return line(text);
+      return Semantics(
+        label: text,
+        excludeSemantics: true,
+        child: Row(children: [
+          Expanded(child: line(text.substring(0, text.length - ending.length))),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: limit),
+            child: line(ending),
+          ),
+        ]),
       );
+    });
+  }
 }

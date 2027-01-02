@@ -700,6 +700,30 @@ void main() {
     expect(find.text(emptyRoom(MediaKind.video, filtered: false)), findsOneWidget);
   });
 
+  testWidgets('Other files distinguishes numbered archives and returns to the chosen row',
+      (tester) async {
+    String name(int i) => 'Northern coast survey - annual field recordings - volume $i.zip';
+    final services = await start(tester, rows: [
+      for (var i = 10; i < 25; i++) indexRow(name(i), 99, group: 'haven.file.full'),
+    ]);
+    await tester.tap(find.text('Other files'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, up);
+    for (final i in [23, 24]) {
+      final tail = find.textContaining('$i.zip').hitTestable();
+      expect(tail, findsOneWidget);
+      expect(tester.widget<Text>(tail).data, isNot(name(i)));
+    }
+    await press(tester, ok);
+    expect(find.text(name(23)), findsOneWidget);
+    expect((services.content as FakeContent).opened, isEmpty);
+    await press(tester, back);
+    expect(find.text('14 of 15'), findsOneWidget);
+    await press(tester, down);
+    expect(find.text('15 of 15'), findsOneWidget);
+  });
+
   testWidgets('item details keep the title, retry and resume controls visible', (tester) async {
     final title = 'W' * 128;
     final services = await start(tester, rows: [indexRow(title, 1)]);
