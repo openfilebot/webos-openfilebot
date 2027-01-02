@@ -327,7 +327,7 @@ Map<String, Object?> indexRow(String title, int mime, {String group = 'haven.vid
 Services fakeServices({
   FakeArkiv? index,
   List<Map<String, Object?>> rows = const [],
-  FakeWallet? wallet,
+  Wallet? wallet,
   FakeEvm? evm,
   FakeKeys? keys,
   FakeContent? content,

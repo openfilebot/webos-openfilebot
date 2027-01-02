@@ -378,13 +378,14 @@ class _CannotSignInWithPhone extends StatelessWidget {
       children: [
         const BackButtonLine(autofocus: true),
         const Spacer(),
-        const Text('Use this TV, or open items for all', style: Lettering.title),
+        const Text('Phone sign-in is not set up on this TV.', style: Lettering.body),
+        const SizedBox(height: 2 * Space.unit),
+        const Text('Use a wallet on this TV', style: Lettering.title),
         const SizedBox(height: 2 * Space.unit),
         const SizedBox(
           width: 1280,
           child: Text(
-              'Phone sign-in is not set up on this TV. You can use a wallet on the TV instead. '
-              'Send your membership tokens to its address. The TV then signs requests to open '
+              'Send your membership tokens to the TV wallet’s address. The TV then signs requests to open '
               'items automatically, without asking you each time.',
               style: Lettering.body),
         ),
@@ -393,6 +394,8 @@ class _CannotSignInWithPhone extends StatelessWidget {
           label: hasDevice ? 'Use this TV’s wallet' : 'Use this TV',
           onPressed: onUseDevice,
         ),
+        const SizedBox(height: 2 * Space.unit),
+        const Text('Choose Back to keep browsing items open to all.', style: Lettering.small),
         const Spacer(),
       ],
     );
@@ -518,13 +521,18 @@ class _SignInState extends State<_SignIn> {
   Widget _code() {
     final offer = _offer;
     if (offer != null) return QrPicture(data: offer.uri);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-          border: Border.all(width: 3, color: Palette.dust.withValues(alpha: 0.5))),
-      child: Center(
-        child: _step == _Step.preparing
-            ? const PassingLight()
-            : const Text('No code', style: Lettering.body),
+    return Container(
+      decoration: BoxDecoration(color: Palette.moss.night, borderRadius: Space.controlCorners),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const CustomPaint(size: Size(360, 360), painter: _PhonePrint()),
+          const SizedBox(height: 3 * Space.unit),
+          if (_step == _Step.preparing)
+            const PassingLight(width: 320)
+          else
+            const Text('No active code', style: Lettering.body),
+        ],
       ),
     );
   }
@@ -564,34 +572,68 @@ class _SignInState extends State<_SignIn> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Sign in with your phone', style: Lettering.title),
+        Semantics(
+          liveRegion: true,
+          header: true,
+          child: Text(switch (_step) {
+            _Step.preparing => 'Getting a code',
+            _Step.approve => 'Approve on your phone',
+            _ => 'Sign in with your phone',
+          }, style: Lettering.title),
+        ),
         const SizedBox(height: 3 * Space.unit),
-        _StepLine(1, 'Open the wallet app on your phone',
+        _StepLine(1, 'Open your wallet app',
             isNow: _step == _Step.scan, isDone: _step == _Step.approve),
         _StepLine(2, 'Scan this code with it',
             isNow: _step == _Step.scan, isDone: _step == _Step.approve),
-        _StepLine(3, 'Approve the connection on your phone', isNow: _step == _Step.approve),
+        _StepLine(3, 'Approve the connection', isNow: _step == _Step.approve),
         const SizedBox(height: 2 * Space.unit),
         SizedBox(
-          height: 48,
+          height: 60,
           child: switch (_step) {
-            _Step.approve =>
-              const Align(alignment: Alignment.centerLeft, child: PassingLight()),
+            _Step.approve => const Text('Waiting for approval', style: Lettering.body),
             _Step.scan => Text('This code works for ${clock(left)}',
-                style: Lettering.small.copyWith(fontFeatures: Lettering.steady)),
+                style: Lettering.body.copyWith(fontFeatures: Lettering.steady)),
             _ => null,
           },
         ),
-        const SizedBox(height: Space.unit),
+        const SizedBox(height: 2 * Space.unit),
+        const ColoredBox(color: Color(0xff518578), child: SizedBox(height: 3, width: double.infinity)),
+        const SizedBox(height: 2 * Space.unit),
         const Text(
-            'Your private key stays on your phone. Or create a wallet on this TV — no phone app '
-            'needed, just send membership tokens to its address.',
+            'Your private key stays on your phone. You can also use a wallet on this TV '
+            'without a phone app. Send membership tokens to its address.',
             style: Lettering.small),
         const SizedBox(height: 2.5 * Space.unit),
         TvButton(label: deviceLabel, onPressed: _useDevice),
       ],
     );
   }
+}
+
+/// A phone and clock, deliberately unlike a scannable code.
+class _PhonePrint extends CustomPainter {
+  const _PhonePrint();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint();
+    void panel(Rect rect, double radius, Color color) => canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(radius)), ink..color = color);
+    canvas.drawCircle(const Offset(180, 180), 175, ink..color = const Color(0xff30534c));
+    panel(const Rect.fromLTWH(78, 24, 174, 312), 30, const Color(0xff9ac8af));
+    panel(const Rect.fromLTWH(90, 36, 150, 288), 20, Palette.soot);
+    panel(const Rect.fromLTWH(138, 51, 54, 8), 4, Palette.dust);
+    panel(const Rect.fromLTWH(128, 302, 74, 7), 3, Palette.dust);
+    canvas.drawCircle(const Offset(242, 211), 85, ink..color = Palette.moss.night);
+    canvas.drawCircle(const Offset(242, 211), 74, ink..color = const Color(0xfff7cd8e));
+    ink..color = Palette.ink..strokeWidth = 12..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(242, 211), const Offset(242, 166), ink);
+    canvas.drawLine(const Offset(242, 211), const Offset(274, 230), ink);
+  }
+
+  @override
+  bool shouldRepaint(_PhonePrint oldDelegate) => false;
 }
 
 class _StepLine extends StatelessWidget {
@@ -614,13 +656,14 @@ class _StepLine extends StatelessWidget {
             height: 60,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: isDone ? Palette.dust : null,
-              border: Border.all(width: 3, color: color),
+              shape: BoxShape.circle,
+              color: isNow ? const Color(0xff9ac8af) : Palette.panel,
+              border: isNow || isDone ? null : Border.all(width: 2, color: color),
             ),
             child: Text('$number',
                 style: Lettering.body.copyWith(
                     height: 1,
-                    color: isDone ? Palette.ink : color,
+                    color: isNow ? Palette.ink : color,
                     fontWeight: FontWeight.w700)),
           ),
           const SizedBox(width: 2 * Space.unit),
